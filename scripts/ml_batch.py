@@ -694,10 +694,16 @@ def main():
             setattr(options, name, Path(found))
     if options.attempts < 1 or options.fastq_ratio < 1:
         parser.error("attempts and the FASTQ ratio must both be at least 1")
+    # Every flag the feature stage is given must be one this binary takes. A
+    # binary built before a flag was added rejects it, and that rejection
+    # comes only after the download and the graph build, hours into the run.
     probe = subprocess.run([str(options.label_features), "--help"], text=True,
                            capture_output=True)
-    if "--graph" not in (probe.stdout + probe.stderr):
-        parser.error("this label_features does not take --graph; rebuild it")
+    takes = probe.stdout + probe.stderr
+    for flag in ["--graph", "--threads"] + ([] if options.no_walk else ["--walk"]):
+        if flag not in takes:
+            parser.error("this label_features does not take %s; rebuild it with "
+                         "make label_features" % flag)
     options.root.mkdir(parents=True, exist_ok=True)
     binaries = {"mcaat": digest(options.mcaat),
                 "label_features": digest(options.label_features),
