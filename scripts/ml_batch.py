@@ -6,7 +6,8 @@ Every run accession named in the label file gets one folder under --root, named
 by that accession:
 
     <root>/<ACCESSION>/
-        reads/      ena.json, reads.json, the FASTQ files while they are needed
+        reads/      reads.json, the FASTQ files while they are needed, and sra/
+                    holding the archive while it is being converted
         lib/        the binary read library buildlib writes, deleted with the FASTQ
         graph/      graph.sdbg_info and graph.sdbg.N, k=23
         features/   <ACCESSION>.tsv and <ACCESSION>.tsv.summary.json, the rows
@@ -15,10 +16,19 @@ by that accession:
         logs/       one log per stage, with the exact command beside it
         run.json    which stages ran, the binaries' SHA-256, the graph's extent
 
-The four stages run in the order written above. The FASTQ files are deleted as
-soon as the graph is validated, before label_features reads the graph, so the
-peak disk cost of a run is its FASTQ plus its binary read library and nothing
-more.
+The stages run in the order written above. The reads are fetched with the SRA
+toolkit, prefetch for the archive and fasterq-dump for the FASTQ, which is the
+download run_copsac.sh uses and the one that has run on this server over these
+accessions. prefetch continues a part-finished download and checks the archive
+against its own checksum, and it is not tied to one HTTPS host, which is what
+the alternative is: --ena takes the FASTQ straight from ENA over HTTPS and
+checks every file against ENA's published MD5, and that host closes the
+connection part way through a large file and answers 403 while it is busy.
+
+The archive is deleted as soon as the FASTQ is written, and the FASTQ as soon
+as the graph is validated, before label_features reads the graph. The peak disk
+cost of a run is therefore its FASTQ plus whichever of the archive and the
+binary read library sits beside it.
 
 Runs are ordered by how many labelled regions the label file holds for them,
 most first, because a run with more labelled regions yields more branches per
@@ -28,8 +38,9 @@ A run whose feature table is already written is skipped. A run whose graph is
 already there and validates is not downloaded again. Deleting the reads
 therefore does not stop the batch from being restarted.
 
-Only Python's standard library, curl, and the repository's mcaat and
-label_features are required. ENA API:
+Required: Python's standard library, the SRA toolkit on PATH, and the
+repository's mcaat and label_features. With --ena the toolkit is not needed and
+curl is. ENA API:
 https://ena-docs.readthedocs.io/en/latest/retrieval/programmatic-access/file-reports.html
 
     python3 scripts/ml_batch.py --labels /vol/d/data/ml/labels_by_dataset.json
@@ -170,11 +181,20 @@ def planned_files(run, folder):
     return records, entries
 
 
-def fetch_reads(run, folder, reserve):
+def fetch_from_ena(run, folder, reserve, attempts):
     """Download every FASTQ file of one run and check each against its ENA MD5.
 
     A file already on disk is accepted only if its size and its MD5 both match.
-    A download that stopped part way is continued from the byte it reached.
+    A download that stopped part way is continued from the byte it reached,
+    which the host serves as 206.
+
+    This is not the stage the batch runs by default. ENA serves these files
+    over HTTPS from one host, and that host closes the connection part way
+    through a file of twenty gigabytes and answers 403 while it is busy, so a
+    file arrives in one piece only sometimes and the MD5 of the whole file is
+    the only thing that says it did. The toolkit below handles both of those
+    itself. What this stage has that the toolkit has not is ENA's own MD5 for
+    every file, checked here before the file is accepted.
     """
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -188,7 +208,9 @@ def fetch_reads(run, folder, reserve):
                 continue
             raise ValueError("a file of this name is there and fails its checksum: " + str(dest))
         partial = dest.with_name(dest.name + ".part")
-        for attempt in (1, 2, 3):
+        for attempt in range(1, attempts + 1):
+            if attempt > 1:
+                time.sleep(30)
             fetched = partial.stat().st_size if partial.exists() else 0
             free_space(folder, reserve + max(0, e["bytes"] - fetched))
             print("%s: downloading %s, %.2f GiB, attempt %d"
@@ -214,32 +236,93 @@ def fetch_reads(run, folder, reserve):
                     (partial.exists() and partial.stat().st_size >= e["bytes"]):
                 if partial.exists():
                     partial.rename(partial.with_name(partial.name + ".bad-%d" % time.time_ns()))
-            if attempt == 3:
-                raise RuntimeError("download or checksum failed three times; what was "
-                                   "fetched is kept: " + str(partial))
+            if attempt == attempts:
+                raise RuntimeError("download or checksum failed %d times; what was "
+                                   "fetched is kept: %s" % (attempts, partial))
         e["verified_utc"] = utc()
     write_json(folder / "reads.json", entries)
-    return sum(e["bytes"] for e in entries)
+    return [Path(e["path"]) for e in entries]
 
 
-def library_config(reads_folder, destination):
+def fetch_with_toolkit(run, folder, reserve, options, logs, metrics):
+    """Fetch the run with the SRA toolkit and write its FASTQ files beside it.
+
+    prefetch brings down one .sra, continuing a part-finished download and
+    checking the archive against its own checksum, and it reaches the data
+    through whichever transport the toolkit is configured for rather than one
+    HTTPS host. fasterq-dump then writes the FASTQ: _1 and _2 for the spots
+    whose mates are both present and a file of its own for the spots whose
+    mate is missing. The .sra goes as soon as the FASTQ is written, and the
+    FASTQ goes once the graph is built.
+
+    This is what run_copsac.sh uses, which is the download that has run on
+    this server over these accessions.
+
+    Returns the FASTQ files, largest first.
+    """
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    scratch = folder / "sra"
+    if scratch.exists():
+        # prefetch continues its own part-finished download, so what is there
+        # is left where it is.
+        print("%s: continuing the download under %s" % (run, scratch), flush=True)
+    free_space(folder, reserve)
+    run_stage([options.prefetch, "-O", scratch, "--max-size", options.max_sra, run],
+              logs, metrics, run, "prefetch")
+    archives = sorted(scratch.rglob("*.sra"))
+    if len(archives) != 1:
+        raise RuntimeError("prefetch left %d files named .sra under %s"
+                           % (len(archives), scratch))
+    archive = archives[0]
+    print("%s: fetched %s, %.2f GiB" % (run, archive.name, archive.stat().st_size / GIB),
+          flush=True)
+    # The FASTQ of a run is a multiple of its .sra, because the archive is
+    # compressed and the FASTQ is not, and fasterq-dump needs about as much
+    # again for the scratch files it writes while converting. The multiple
+    # asked for here is not measured; what it is for is to stop the conversion
+    # before it fills the volume rather than after.
+    free_space(folder, reserve + options.fastq_ratio * archive.stat().st_size)
+    run_stage([options.fasterq_dump, "-O", folder, "-t", scratch,
+               "-e", options.threads, archive],
+              logs, metrics, run, "fasterq_dump")
+    shutil.rmtree(scratch)
+    files = [p for p in folder.glob(run + "*.fastq") if p.stat().st_size]
+    if not files:
+        raise RuntimeError("fasterq-dump wrote no FASTQ with bytes in it for " + run)
+    files.sort(key=lambda p: (-p.stat().st_size, p.name))
+    for p in files:
+        print("%s: wrote %s, %.2f GiB" % (run, p.name, p.stat().st_size / GIB), flush=True)
+    write_json(folder / "reads.json",
+               [{"path": str(p), "bytes": p.stat().st_size, "written_utc": utc()}
+                for p in files])
+    return files
+
+
+def library_config(paths, destination):
     """Write the read-library configuration buildlib reads.
 
-    A pair of files named _1 and _2 is declared as one paired library. Any other
-    file is declared on its own.
+    A pair of files whose names differ only in _1 and _2 is declared as one
+    paired library. Every other file is declared on its own, which is where the
+    reads whose mate is missing go. Compressed and plain FASTQ are both
+    declared the same way, so it does not matter which of the two download
+    stages wrote them.
+
+    The files are taken in the order of their names, so the same set of files
+    gives the same configuration.
     """
-    entries = json.loads((Path(reads_folder) / "reads.json").read_text())
-    paths = [Path(e["path"]).resolve() for e in entries]
+    paths = sorted({Path(p).resolve() for p in paths}, key=lambda p: p.name)
     if any(not p.is_file() or re.search(r"\s", str(p)) for p in paths):
         raise ValueError("every read file must be there and its path must hold no whitespace")
     by_name = {p.name: p for p in paths}
     used, lines = set(), []
     for p in paths:
-        if p.name.endswith("_1.fastq.gz"):
-            mate = by_name.get(p.name.replace("_1.fastq.gz", "_2.fastq.gz"))
-            if mate:
-                lines += ["# paired reads", "pe " + str(p) + " " + str(mate)]
-                used.update((p, mate))
+        for one, two in (("_1.fastq.gz", "_2.fastq.gz"), ("_1.fastq", "_2.fastq")):
+            if p.name.endswith(one):
+                mate = by_name.get(p.name[:-len(one)] + two)
+                if mate and p not in used:
+                    lines += ["# paired reads", "pe " + str(p) + " " + str(mate)]
+                    used.update((p, mate))
     for p in paths:
         if p not in used:
             lines += ["# single reads", "se " + str(p)]
@@ -376,7 +459,12 @@ def build_graph(sample, options, logs, metrics):
     if partial.exists():
         print("%s: removing an unfinished graph build at %s" % (sample.name, partial), flush=True)
         shutil.rmtree(partial)
-    fastq_bytes = fetch_reads(sample.name, reads, int(options.min_free_gb * GIB))
+    reserve = int(options.min_free_gb * GIB)
+    if options.ena:
+        files = fetch_from_ena(sample.name, reads, reserve, options.attempts)
+    else:
+        files = fetch_with_toolkit(sample.name, reads, reserve, options, logs, metrics)
+    fastq_bytes = sum(p.stat().st_size for p in files)
     # The binary read library holds the same reads without compression, so the
     # space it takes is a multiple of the FASTQ that was just fetched.
     free_space(sample, int(options.min_free_gb * GIB) + 3 * fastq_bytes)
@@ -384,7 +472,7 @@ def build_graph(sample, options, logs, metrics):
         shutil.rmtree(lib)
     lib.mkdir()
     partial.mkdir()
-    library_config(reads, lib / "reads.lib")
+    library_config(files, lib / "reads.lib")
     run_stage([options.mcaat, "buildlib", lib / "reads.lib", lib / "reads"],
               logs, metrics, sample.name, "build_read_library")
     run_stage([options.mcaat, "read2sdbg", "--read_lib_file", lib / "reads",
@@ -398,9 +486,9 @@ def build_graph(sample, options, logs, metrics):
     if not options.keep_reads:
         # The reads go here, the binary read library with them: that library is
         # the same reads in another format and is larger than the FASTQ.
-        # ena.json and reads.json stay behind, which is the record of what was
-        # fetched and of the MD5 each file matched.
-        for path in sorted(reads.glob("*.fastq.gz")):
+        # reads.json stays behind, and ena.json with it where ENA was asked,
+        # which is the record of what was fetched.
+        for path in sorted(files):
             print("%s: deleting %s, %.2f GiB"
                   % (sample.name, path.name, path.stat().st_size / GIB), flush=True)
             path.unlink()
@@ -426,7 +514,8 @@ def process(sample, regions, options, logs, metrics, binaries):
     record = {"run": sample.name, "labelled_regions": regions, "started_utc": utc(),
               "status": "running", "binaries": binaries, "lookahead": options.lookahead,
               "probe_nodes": options.probe_nodes, "both_sides": bool(options.both_sides),
-              "threads": options.threads}
+              "threads": options.threads,
+              "downloader": "ena" if options.ena else "sra_toolkit"}
     write_json(sample / "run.json", record)
     try:
         graph = existing_graph(sample)
@@ -499,7 +588,22 @@ def main():
     parser.add_argument("--label-features", type=Path,
                         default=HERE.parent / "build/label_features")
     parser.add_argument("--threads", type=int, default=28,
-                        help="cores for the graph build and for collecting the features")
+                        help="cores for the conversion, the graph build and the features")
+    parser.add_argument("--prefetch", type=Path, default=Path("prefetch"),
+                        help="the SRA toolkit prefetch to download with")
+    parser.add_argument("--fasterq-dump", type=Path, default=Path("fasterq-dump"),
+                        help="the SRA toolkit fasterq-dump to write the FASTQ with")
+    parser.add_argument("--max-sra", default="500G",
+                        help="the largest archive prefetch may fetch; its own default "
+                             "refuses anything above 20G")
+    parser.add_argument("--fastq-ratio", type=int, default=8,
+                        help="free space required before the conversion, as a multiple of "
+                             "the archive: the FASTQ it writes and its own scratch files")
+    parser.add_argument("--ena", action="store_true",
+                        help="download the FASTQ from ENA over HTTPS and check every file "
+                             "against ENA's MD5, instead of using the SRA toolkit")
+    parser.add_argument("--attempts", type=int, default=10,
+                        help="attempts per file with --ena before the run is given up")
     parser.add_argument("--ram-gb", type=float, default=192,
                         help="graph-build memory budget in GiB")
     parser.add_argument("--min-free-gb", type=float, default=50,
@@ -570,6 +674,19 @@ def main():
     for binary in (options.mcaat, options.label_features):
         if not binary.is_file() or not os.access(binary, os.X_OK):
             parser.error("not an executable: " + str(binary))
+    if not options.ena:
+        # The toolkit is normally reached through PATH, so what is checked is
+        # that the name resolves to something runnable, and the path it
+        # resolves to is what gets recorded and run.
+        for name in ("prefetch", "fasterq_dump"):
+            given = getattr(options, name)
+            found = shutil.which(str(given))
+            if not found:
+                parser.error("not on PATH and not an executable: " + str(given)
+                             + " (the SRA toolkit; pass --ena to download from ENA instead)")
+            setattr(options, name, Path(found))
+    if options.attempts < 1 or options.fastq_ratio < 1:
+        parser.error("attempts and the FASTQ ratio must both be at least 1")
     probe = subprocess.run([str(options.label_features), "--help"], text=True,
                            capture_output=True)
     if "--graph" not in (probe.stdout + probe.stderr):
@@ -578,6 +695,9 @@ def main():
     binaries = {"mcaat": digest(options.mcaat),
                 "label_features": digest(options.label_features),
                 "labels": digest(options.labels)}
+    if not options.ena:
+        binaries["prefetch"] = digest(options.prefetch)
+        binaries["fasterq_dump"] = digest(options.fasterq_dump)
 
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, interrupt)
