@@ -141,6 +141,13 @@ struct WalkStep {
 };
 
 // Class 2. Finds the nodes of a region and collects the features.
+//
+// One entry is collected without reference to any other, and the graph is only
+// read. The only state collect changes is this object's own counters, so a set
+// of entries is collected on several threads by giving each thread a
+// TopologyFeatures of its own over the one graph and adding the counters
+// together at the end. Nothing in the rows depends on which thread collected
+// them or on the order they were collected in.
 class TopologyFeatures {
   public:
     struct Options {
@@ -154,6 +161,10 @@ class TopologyFeatures {
         size_t branches = 0, positives = 0, negatives = 0;
         size_t branches_skipped = 0; // the reference base had no neighbour
         size_t sides_mapped = 0, sides_empty = 0;
+        // Adds another set of counters into this one. Entries collected on
+        // several threads are counted by one TopologyFeatures each, and the
+        // totals of the pass are the sums of those counters.
+        void add(const Stats &other);
     };
 
     explicit TopologyFeatures(const SDBG &graph);

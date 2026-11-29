@@ -425,7 +425,8 @@ def process(sample, regions, options, logs, metrics, binaries):
 
     record = {"run": sample.name, "labelled_regions": regions, "started_utc": utc(),
               "status": "running", "binaries": binaries, "lookahead": options.lookahead,
-              "probe_nodes": options.probe_nodes, "both_sides": bool(options.both_sides)}
+              "probe_nodes": options.probe_nodes, "both_sides": bool(options.both_sides),
+              "threads": options.threads}
     write_json(sample / "run.json", record)
     try:
         graph = existing_graph(sample)
@@ -441,7 +442,8 @@ def process(sample, regions, options, logs, metrics, binaries):
         command = [options.label_features, "--graph", graph["prefix"],
                    "--labels", options.labels, "--dataset", sample.name,
                    "--output", table, "--lookahead", options.lookahead,
-                   "--probe-nodes", options.probe_nodes]
+                   "--probe-nodes", options.probe_nodes,
+                   "--threads", options.threads]
         if not options.no_walk:
             command += ["--walk", features / (sample.name + ".walk.tsv")]
         if options.both_sides:
@@ -496,7 +498,8 @@ def main():
     parser.add_argument("--mcaat", type=Path, default=HERE.parent / "build/mcaat")
     parser.add_argument("--label-features", type=Path,
                         default=HERE.parent / "build/label_features")
-    parser.add_argument("--threads", type=int, default=28)
+    parser.add_argument("--threads", type=int, default=28,
+                        help="cores for the graph build and for collecting the features")
     parser.add_argument("--ram-gb", type=float, default=192,
                         help="graph-build memory budget in GiB")
     parser.add_argument("--min-free-gb", type=float, default=50,

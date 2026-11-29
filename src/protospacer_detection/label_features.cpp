@@ -292,6 +292,21 @@ size_t LabelReader::size() const {
 
 // ── Class 2 ──────────────────────────────────────────────────────────────────
 
+void TopologyFeatures::Stats::add(const Stats &other) {
+    entries += other.entries;
+    mapped += other.mapped;
+    unmapped += other.unmapped;
+    anchors += other.anchors;
+    reanchors += other.reanchors;
+    steps += other.steps;
+    branches += other.branches;
+    positives += other.positives;
+    negatives += other.negatives;
+    branches_skipped += other.branches_skipped;
+    sides_mapped += other.sides_mapped;
+    sides_empty += other.sides_empty;
+}
+
 TopologyFeatures::TopologyFeatures(const SDBG &graph) : graph_(graph), k_(size_t(graph.k())) {}
 
 TopologyFeatures::TopologyFeatures(const SDBG &graph, Options options)
