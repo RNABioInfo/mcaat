@@ -465,9 +465,16 @@ def build_graph(sample, options, logs, metrics):
     else:
         files = fetch_with_toolkit(sample.name, reads, reserve, options, logs, metrics)
     fastq_bytes = sum(p.stat().st_size for p in files)
-    # The binary read library holds the same reads without compression, so the
-    # space it takes is a multiple of the FASTQ that was just fetched.
-    free_space(sample, int(options.min_free_gb * GIB) + 3 * fastq_bytes)
+    # The binary read library holds two bases to a byte and keeps no quality
+    # scores. Against the compressed FASTQ that ENA serves it is a multiple of
+    # what was fetched; against the plain FASTQ that fasterq-dump writes it is
+    # a fraction of it, about a fifth. Asking for three times the plain FASTQ
+    # would refuse a run the volume can take, and a measured graph of
+    # 806583941 edges came with a library of 2478371604 bytes, so what is asked
+    # for here is a ratio taken from the form the files are in, generous in
+    # both directions, to stop the build before it fills the volume.
+    library_ratio = 3 if all(p.name.endswith(".gz") for p in files) else 1
+    free_space(sample, int(options.min_free_gb * GIB) + library_ratio * fastq_bytes)
     if lib.exists():
         shutil.rmtree(lib)
     lib.mkdir()
