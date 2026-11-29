@@ -9,7 +9,9 @@ by that accession:
         reads/      ena.json, reads.json, the FASTQ files while they are needed
         lib/        the binary read library buildlib writes, deleted with the FASTQ
         graph/      graph.sdbg_info and graph.sdbg.N, k=23
-        features/   <ACCESSION>.tsv and <ACCESSION>.tsv.summary.json
+        features/   <ACCESSION>.tsv and <ACCESSION>.tsv.summary.json, the rows
+                    at the branches, and <ACCESSION>.walk.tsv, one row per step
+                    of the reference path
         logs/       one log per stage, with the exact command beside it
         run.json    which stages ran, the binaries' SHA-256, the graph's extent
 
@@ -440,6 +442,8 @@ def process(sample, regions, options, logs, metrics, binaries):
                    "--labels", options.labels, "--dataset", sample.name,
                    "--output", table, "--lookahead", options.lookahead,
                    "--probe-nodes", options.probe_nodes]
+        if not options.no_walk:
+            command += ["--walk", features / (sample.name + ".walk.tsv")]
         if options.both_sides:
             command.append("--both-sides")
         run_stage(command, stage_logs, metrics, sample.name, "label_features")
@@ -462,9 +466,9 @@ def process(sample, regions, options, logs, metrics, binaries):
         raise
 
 
-def combine(root, runs, destination):
+def combine(root, runs, destination, suffix=".tsv"):
     """Write every per-run table into one, with the header once."""
-    tables = [root / name / "features" / (name + ".tsv") for name, _ in runs]
+    tables = [root / name / "features" / (name + suffix) for name, _ in runs]
     tables = [t for t in tables if t.exists() and t.stat().st_size]
     rows = 0
     if not tables:
@@ -503,6 +507,8 @@ def main():
                         help="nodes one probe may visit")
     parser.add_argument("--both-sides", action="store_true",
                         help="drop a labelled region that maps on one side only")
+    parser.add_argument("--no-walk", action="store_true",
+                        help="write the rows at the branches only, not the steps of the path")
     parser.add_argument("--limit", type=int, default=0, help="process at most this many runs")
     parser.add_argument("--keep-reads", action="store_true",
                         help="keep the FASTQ and the binary read library after the graph is built")
@@ -609,6 +615,11 @@ def main():
         rows, tables = combine(options.root, runs, options.root / "features_all.tsv")
         print("\n%d rows from %d runs in %s"
               % (rows, len(tables), options.root / "features_all.tsv"))
+        if not options.no_walk:
+            steps, walked = combine(options.root, runs, options.root / "walk_all.tsv",
+                                    ".walk.tsv")
+            print("%d steps from %d runs in %s"
+                  % (steps, len(walked), options.root / "walk_all.tsv"))
         print("per run: " + str(logs / "summary.tsv"))
         print("timings: " + str(metrics))
         return int(failures > 0)

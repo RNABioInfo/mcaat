@@ -444,7 +444,7 @@ TopologyFeatures::Probe TopologyFeatures::probe(uint64_t from, const Neighbor &a
 
 void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,
                             const std::string &region, size_t start, bool backwards,
-                            std::vector<BranchFeature> &out) {
+                            std::vector<BranchFeature> &out, std::vector<WalkStep> *steps) {
     if (region.size() < k_)
         return;
 
@@ -461,6 +461,12 @@ void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,
     std::vector<double> running;
     size_t walked = 0, acquired = 0;
     double origin = 0.;
+
+    // The steps of this side are collected here first, because the ratio to the
+    // next step is only known once that step has been taken.
+    const bool record = steps != nullptr;
+    std::vector<WalkStep> mine;
+    size_t stretch = 0;
 
     const auto in_range = [&](size_t at) { return at + k_ <= region.size(); };
     const auto advance = [&](size_t &at) {
@@ -490,6 +496,7 @@ void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,
                     origin = std::max(origin, a.count);
             } else {
                 ++stats_.reanchors;
+                ++stretch;
             }
         }
 
@@ -565,6 +572,26 @@ void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,
             continue;
         }
 
+        if (record) {
+            // The node the step leaves from, before the walk moves on to the
+            // neighbour it takes.
+            WalkStep s;
+            s.dataset = dataset;
+            s.label = entry.id;
+            s.spacer_key = entry.spacer_key;
+            s.backwards = backwards;
+            s.stretch = stretch;
+            s.step = mine.size();
+            s.walked = walked;
+            s.node = node;
+            s.edge = node_neighbors[size_t(chosen)].edge;
+            s.multiplicity = node_neighbors[size_t(chosen)].count;
+            s.out_degree = node_neighbors.size();
+            s.in_degree = neighbors(node, !backwards).size();
+            s.at_branch = node_neighbors.size() > 1 ? 1 : 0;
+            mine.push_back(std::move(s));
+        }
+
         running.push_back(node_neighbors[size_t(chosen)].count);
         if (running.size() > 2 * k_)
             running.erase(running.begin());
@@ -575,12 +602,27 @@ void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,
         ++stats_.steps;
     }
 
+    // Both ratios are taken between two steps of one stretch. Across a break,
+    // where the reference left the graph and the walk picked the path up again
+    // further along, the two nodes are not neighbours, so no ratio is written.
+    if (record) {
+        for (size_t i = 0; i < mine.size(); ++i) {
+            if (i > 0 && mine[i - 1].stretch == mine[i].stretch && mine[i - 1].multiplicity > 0.)
+                mine[i].ratio_previous = mine[i].multiplicity / mine[i - 1].multiplicity;
+            if (i + 1 < mine.size() && mine[i + 1].stretch == mine[i].stretch &&
+                mine[i + 1].multiplicity > 0.)
+                mine[i].ratio_next = mine[i].multiplicity / mine[i + 1].multiplicity;
+        }
+        steps->insert(steps->end(), mine.begin(), mine.end());
+    }
+
     if (acquired == 0)
         ++stats_.sides_empty;
 }
 
 std::vector<BranchFeature> TopologyFeatures::collect(const std::string &dataset,
-                                                     const LabelEntry &entry) {
+                                                     const LabelEntry &entry,
+                                                     std::vector<WalkStep> *steps) {
     std::vector<BranchFeature> out;
     ++stats_.entries;
     const std::string region = entry.region();
@@ -590,19 +632,25 @@ std::vector<BranchFeature> TopologyFeatures::collect(const std::string &dataset,
     }
 
     const size_t before = stats_.sides_mapped;
+    const size_t steps_before = steps ? steps->size() : 0;
 
     // Right of the spacer: forward from the node ending at the spacer's end.
     if (entry.spacer_end() >= k_)
-        walk(dataset, entry, region, entry.spacer_end() - k_, false, out);
+        walk(dataset, entry, region, entry.spacer_end() - k_, false, out, steps);
     // Left of the spacer: backward from the node beginning at the spacer's start.
     if (entry.spacer_begin() + k_ <= region.size())
-        walk(dataset, entry, region, entry.spacer_begin(), true, out);
+        walk(dataset, entry, region, entry.spacer_begin(), true, out, steps);
 
     const size_t sides = stats_.sides_mapped - before;
     if (sides == 0 || (options_.require_both_sides && sides < 2)) {
         ++stats_.unmapped;
-        if (options_.require_both_sides && sides < 2)
+        if (options_.require_both_sides && sides < 2) {
+            // One side only, and both were asked for. The branch rows go, and
+            // the steps of the side that did map go with them.
             out.clear();
+            if (steps)
+                steps->resize(steps_before);
+        }
         return out;
     }
     ++stats_.mapped;
@@ -682,6 +730,48 @@ void FeatureWriter::finish(const TopologyFeatures::Stats &stats, const std::stri
     out << " \"branches_skipped\": " << stats.branches_skipped << ",\n";
     out << " \"positives\": " << stats.positives << ",\n";
     out << " \"negatives\": " << stats.negatives << "\n}\n";
+}
+
+// ── Class 4 ──────────────────────────────────────────────────────────────────
+
+// Seven identity and position columns, then what the graph states at the node
+// the step leaves from. The rows of one side of one label are in the order the
+// walk took them, so a reader can take the multiplicities of the nodes before a
+// branch straight off consecutive rows.
+std::vector<std::string> WalkWriter::columns() {
+    return {"dataset", "label", "spacer_key", "side", "stretch", "step", "walked",
+            "node", "edge", "multiplicity", "out_degree", "in_degree", "at_branch",
+            "ratio_previous", "ratio_next"};
+}
+
+WalkWriter::WalkWriter(const std::filesystem::path &file) : file_(file) {
+    if (file_.has_parent_path() && !file_.parent_path().empty())
+        std::filesystem::create_directories(file_.parent_path());
+    out_.open(file_, std::ios::binary);
+    if (!out_)
+        throw std::runtime_error("cannot write " + file_.string());
+    auto names = columns();
+    for (size_t i = 0; i < names.size(); ++i)
+        out_ << names[i] << (i + 1 == names.size() ? '\n' : '\t');
+}
+
+WalkWriter::~WalkWriter() {
+    if (out_.is_open())
+        out_.close();
+}
+
+void WalkWriter::write(const WalkStep &s) {
+    out_ << s.dataset << '\t' << s.label << '\t' << s.spacer_key << '\t'
+         << (s.backwards ? "left" : "right") << '\t' << s.stretch << '\t' << s.step << '\t'
+         << s.walked << '\t' << s.node << '\t' << s.edge << '\t' << tsv(s.multiplicity) << '\t'
+         << s.out_degree << '\t' << s.in_degree << '\t' << s.at_branch << '\t'
+         << tsv(s.ratio_previous) << '\t' << tsv(s.ratio_next) << '\n';
+    ++rows_;
+}
+
+void WalkWriter::write(const std::vector<WalkStep> &steps) {
+    for (const auto &s : steps)
+        write(s);
 }
 
 } // namespace mcaat::proto

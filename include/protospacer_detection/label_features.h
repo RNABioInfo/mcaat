@@ -110,6 +110,36 @@ struct BranchFeature {
     size_t in_degree = 0;
 };
 
+// One step of the reference path, with what the graph states at the node the
+// step leaves from.
+//
+// The table above is the candidates at a branch, one row each. This is the path
+// itself, one row per neighbour the reference takes, in the order taken. A model
+// that reads the multiplicity of the nodes before a branch reads these rows, and
+// the two ratios state the jump from one step to the next without the reader
+// having to line the rows up again.
+//
+// A ratio is taken between two steps of the same stretch only. Where the
+// reference leaves the graph the walk keeps scanning outward and picks the path
+// up again further along, and the two nodes either side of that break are not
+// neighbours, so the change in multiplicity across it is not a jump in the
+// graph. The stretch number counts those breaks: 0 before the first one.
+struct WalkStep {
+    std::string dataset, label, spacer_key;
+    bool backwards = false;    // true walking left of the spacer, false walking right
+    size_t stretch = 0;        // which run of nodes this step belongs to
+    size_t step = 0;           // steps taken on this side, counting from the spacer
+    size_t walked = 0;         // bases walked from the spacer when the step is taken
+    uint64_t node = 0;         // the node the step leaves from
+    uint64_t edge = 0;         // the neighbour it takes
+    double multiplicity = 0;   // that neighbour's count
+    size_t out_degree = 0;     // neighbours in the direction of travel; above 1 is a branch
+    size_t in_degree = 0;      // neighbours against the direction of travel
+    int at_branch = 0;         // 1 when out_degree is above 1
+    double ratio_previous = 0; // multiplicity over the previous step's, 0 where there is none
+    double ratio_next = 0;     // multiplicity over the next step's, 0 where there is none
+};
+
 // Class 2. Finds the nodes of a region and collects the features.
 class TopologyFeatures {
   public:
@@ -129,8 +159,11 @@ class TopologyFeatures {
     explicit TopologyFeatures(const SDBG &graph);
     TopologyFeatures(const SDBG &graph, Options options);
 
-    // Every neighbour at every branch on this entry's reference path.
-    std::vector<BranchFeature> collect(const std::string &dataset, const LabelEntry &entry);
+    // Every neighbour at every branch on this entry's reference path. Given a
+    // vector for the steps, every step of that path is appended to it as well,
+    // and passing none collects the branch rows alone at no extra cost.
+    std::vector<BranchFeature> collect(const std::string &dataset, const LabelEntry &entry,
+                                       std::vector<WalkStep> *steps = nullptr);
     const Stats &stats() const { return stats_; }
     size_t k() const { return k_; }
 
@@ -159,7 +192,8 @@ class TopologyFeatures {
 
     Probe probe(uint64_t from, const Neighbor &arc, bool backwards) const;
     void walk(const std::string &dataset, const LabelEntry &entry, const std::string &region,
-              size_t start, bool backwards, std::vector<BranchFeature> &out);
+              size_t start, bool backwards, std::vector<BranchFeature> &out,
+              std::vector<WalkStep> *steps);
     static double median(std::vector<double> values);
     static double variation(const std::vector<double> &values);
 };
@@ -175,6 +209,23 @@ class FeatureWriter {
     // A summary beside the table: <file>.summary.json
     void finish(const TopologyFeatures::Stats &stats, const std::string &graph,
                 const std::string &labels, const std::vector<std::string> &datasets);
+    size_t rows() const { return rows_; }
+    static std::vector<std::string> columns();
+
+  private:
+    std::filesystem::path file_;
+    std::ofstream out_;
+    size_t rows_ = 0;
+};
+
+// Class 4. Writes the steps of the path out, one row per step.
+class WalkWriter {
+  public:
+    explicit WalkWriter(const std::filesystem::path &file);
+    ~WalkWriter();
+
+    void write(const std::vector<WalkStep> &steps);
+    void write(const WalkStep &step);
     size_t rows() const { return rows_; }
     static std::vector<std::string> columns();
 

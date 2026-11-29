@@ -9,10 +9,17 @@
 //
 //   label_features --graph PREFIX --labels labels_by_dataset.json
 //                  --dataset SRR14017550 --output features.tsv
+//                  [--walk walk.tsv]
 //                  [--lookahead 300] [--probe-nodes 2000] [--both-sides]
 //                  [--list]
 //
 // Writes the table and features.tsv.summary.json beside it.
+//
+// With --walk, a second table is written: one row per step of the reference
+// path, in the order the walk took them, each row stating the multiplicity of
+// the neighbour taken, the number of neighbours with and against the direction
+// of travel, and the ratio of that multiplicity to the step before and after.
+// The branch table is the same whether or not --walk is given.
 #include "protospacer_detection/label_features.h"
 #include "sdbg/sdbg.h"
 
@@ -20,8 +27,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace mcaat::proto;
 
@@ -29,13 +38,14 @@ namespace {
 
 void usage() {
     std::cerr << "label_features --graph PREFIX --labels FILE --dataset NAME --output FILE\n"
-              << "               [--lookahead N] [--probe-nodes N] [--both-sides] [--list]\n";
+              << "               [--walk FILE] [--lookahead N] [--probe-nodes N]\n"
+              << "               [--both-sides] [--list]\n";
 }
 
 } // namespace
 
 int main(int argc, char **argv) {
-    std::string graph_prefix, labels, dataset, output;
+    std::string graph_prefix, labels, dataset, output, walk_output;
     TopologyFeatures::Options options;
     bool list = false;
 
@@ -54,6 +64,8 @@ int main(int argc, char **argv) {
             dataset = value();
         else if (flag == "--output")
             output = value();
+        else if (flag == "--walk")
+            walk_output = value();
         else if (flag == "--lookahead")
             options.lookahead = std::stoul(value());
         else if (flag == "--probe-nodes")
@@ -116,10 +128,18 @@ int main(int argc, char **argv) {
 
         TopologyFeatures features(graph, options);
         FeatureWriter writer(output);
+        std::unique_ptr<WalkWriter> steps_writer;
+        if (!walk_output.empty())
+            steps_writer = std::make_unique<WalkWriter>(walk_output);
 
         const auto began = std::chrono::steady_clock::now();
-        for (const auto &entry : entries)
-            writer.write(features.collect(dataset, entry));
+        std::vector<WalkStep> steps;
+        for (const auto &entry : entries) {
+            steps.clear();
+            writer.write(features.collect(dataset, entry, steps_writer ? &steps : nullptr));
+            if (steps_writer)
+                steps_writer->write(steps);
+        }
         const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
 
         const auto &s = features.stats();
@@ -133,6 +153,9 @@ int main(int argc, char **argv) {
                   << "rows " << writer.rows() << " (positives " << s.positives << ", negatives "
                   << s.negatives << ")\n"
                   << "wrote " << output << " in " << seconds << " s\n";
+        if (steps_writer)
+            std::cerr << "steps on the path " << steps_writer->rows() << ", wrote " << walk_output
+                      << "\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << "label_features: " << error.what() << "\n";
