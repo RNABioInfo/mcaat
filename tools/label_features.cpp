@@ -9,8 +9,7 @@
 //
 //   label_features --graph PREFIX --labels labels_by_dataset.json
 //                  --dataset SRR14017550 --output features.tsv
-//                  [--walk walk.tsv] [--threads 28]
-//                  [--lookahead 300] [--probe-nodes 2000] [--both-sides]
+//                  [--walk walk.tsv] [--threads 28] [--both-sides]
 //                  [--list]
 //
 // Writes the table and features.tsv.summary.json beside it.
@@ -21,11 +20,11 @@
 // and the counters of the summary are sums, so the tables and the summary of a
 // run on N threads are those of a run on one.
 //
-// With --walk, a second table is written: one row per step of the reference
-// path, in the order the walk took them, each row stating the multiplicity of
-// the neighbour taken, the number of neighbours with and against the direction
-// of travel, and the ratio of that multiplicity to the step before and after.
-// The branch table is the same whether or not --walk is given.
+// With --walk, a second table is written: one row per node the walk leaves, in
+// the order it left them, each row stating the count on the edge the walk
+// arrived on, the count on the edge it leaves on, the first over the second,
+// and the number of neighbours with and against the direction of travel. The
+// branch table is the same whether or not --walk is given.
 #include "protospacer_detection/label_features.h"
 #include "sdbg/sdbg.h"
 
@@ -47,8 +46,7 @@ namespace {
 
 void usage() {
     std::cerr << "label_features --graph PREFIX --labels FILE --dataset NAME --output FILE\n"
-              << "               [--walk FILE] [--threads N] [--lookahead N]\n"
-              << "               [--probe-nodes N] [--both-sides] [--list]\n"
+              << "               [--walk FILE] [--threads N] [--both-sides] [--list]\n"
               << "\n--threads N collects N regions at a time; 0 takes every core.\n";
 }
 
@@ -79,10 +77,6 @@ int main(int argc, char **argv) {
             walk_output = value();
         else if (flag == "--threads")
             threads = std::stoul(value());
-        else if (flag == "--lookahead")
-            options.lookahead = std::stoul(value());
-        else if (flag == "--probe-nodes")
-            options.probe_nodes = std::stoul(value());
         else if (flag == "--both-sides")
             options.require_both_sides = true;
         else if (flag == "--list")

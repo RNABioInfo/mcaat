@@ -1,13 +1,10 @@
 #include "protospacer_detection/label_features.h"
 
 #include <algorithm>
-#include <cmath>
 #include <iomanip>
 #include <limits>
-#include <numeric>
 #include <sstream>
 #include <stdexcept>
-#include <unordered_set>
 
 namespace mcaat::proto {
 namespace {
@@ -389,74 +386,6 @@ char TopologyFeatures::added_base(const Neighbor &arc, bool backwards) const {
     return c >= 1 && c <= 4 ? "ACGT"[c - 1] : 'N';
 }
 
-double TopologyFeatures::median(std::vector<double> values) {
-    if (values.empty())
-        return 0.;
-    const size_t half = values.size() / 2;
-    std::nth_element(values.begin(), values.begin() + half, values.end());
-    double m = values[half];
-    if (values.size() % 2 == 0)
-        m = (m + *std::max_element(values.begin(), values.begin() + half)) / 2.;
-    return m;
-}
-
-double TopologyFeatures::variation(const std::vector<double> &values) {
-    if (values.size() < 2)
-        return 0.;
-    double sum = std::accumulate(values.begin(), values.end(), 0.);
-    double mean = sum / double(values.size());
-    if (mean <= 0.)
-        return 0.;
-    double spread = 0.;
-    for (double v : values)
-        spread += (v - mean) * (v - mean);
-    return std::sqrt(spread / double(values.size() - 1)) / mean;
-}
-
-// What lies ahead of one neighbour: how far the unbranching run goes, whether
-// it dies, the multiplicity along it, and the nodes reachable inside the
-// lookahead, which exist only so that a bubble can be recognised.
-TopologyFeatures::Probe TopologyFeatures::probe(uint64_t from, const Neighbor &arc, bool backwards) const {
-    Probe result;
-    std::vector<double> depths{arc.count};
-
-    // the unbranching run, stopping at the next branch
-    uint64_t node = arc.node;
-    uint64_t previous = from;
-    while (result.run < options_.lookahead) {
-        auto onward = neighbors(node, backwards);
-        if (onward.empty()) {
-            result.tip = true;
-            break;
-        }
-        if (onward.size() > 1)
-            break;
-        if (onward.front().node == previous)
-            break;
-        previous = node;
-        node = onward.front().node;
-        depths.push_back(onward.front().count);
-        ++result.run;
-    }
-
-    // visited set, bounded, so the probe does not walk a node twice
-    std::unordered_set<uint64_t> seen;
-    std::vector<std::pair<uint64_t, size_t>> stack{{arc.node, 0}};
-    seen.insert(arc.node);
-    while (!stack.empty() && seen.size() < options_.probe_nodes) {
-        auto [at, depth] = stack.back();
-        stack.pop_back();
-        if (depth >= options_.lookahead)
-            continue;
-        for (const auto &next : neighbors(at, backwards))
-            if (seen.insert(next.node).second)
-                stack.emplace_back(next.node, depth + 1);
-    }
-    result.minimum = depths.empty() ? 0. : *std::min_element(depths.begin(), depths.end());
-    result.cv = variation(depths);
-    return result;
-}
-
 void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,
                             const std::string &region, size_t start, bool backwards,
                             std::vector<BranchFeature> &out, std::vector<WalkStep> *steps) {
@@ -473,15 +402,10 @@ void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,
     // therefore costs the labels inside the diverged stretch and nothing more.
     size_t position = start;
     uint64_t node = missing;
-    std::vector<double> running;
-    size_t walked = 0, acquired = 0;
-    double origin = 0.;
-
-    // The steps of this side are collected here first, because the ratio to the
-    // next step is only known once that step has been taken.
-    const bool record = steps != nullptr;
-    std::vector<WalkStep> mine;
-    size_t stretch = 0;
+    size_t walked = 0, acquired = 0, stretch = 0;
+    // The count on the edge the walk arrived on. A node found by lookup was not
+    // reached along an edge, so the first node of every stretch has none.
+    double previous = 0.;
 
     const auto in_range = [&](size_t at) { return at + k_ <= region.size(); };
     const auto advance = [&](size_t &at) {
@@ -503,12 +427,10 @@ void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,
                     break;
                 continue;
             }
+            previous = 0.;
             if (acquired++ == 0) {
                 ++stats_.anchors;
                 ++stats_.sides_mapped;
-                auto node_neighbors = neighbors(node, backwards);
-                for (const auto &a : node_neighbors)
-                    origin = std::max(origin, a.count);
             } else {
                 ++stats_.reanchors;
                 ++stretch;
@@ -534,37 +456,33 @@ void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,
             if (chosen < 0)
                 ++stats_.branches_skipped;
             else {
-                double total = 0.;
-                for (const auto &a : node_neighbors)
+                // What the branch node shows, once for all its neighbours.
+                double total = 0., lowest = node_neighbors.front().count, highest = lowest;
+                for (const auto &a : node_neighbors) {
                     total += a.count;
-                // The walk has no history at its first branch, so the
-                // multiplicity at the spacer boundary stands in for the median.
-                const double level = running.empty() ? origin : median(running);
-
-                std::vector<Probe> probes(node_neighbors.size());
-                for (size_t i = 0; i < node_neighbors.size(); ++i)
-                    probes[i] = probe(node, node_neighbors[i], backwards);
-
+                    lowest = std::min(lowest, a.count);
+                    highest = std::max(highest, a.count);
+                }
                 for (size_t i = 0; i < node_neighbors.size(); ++i) {
+                    const auto &a = node_neighbors[i];
                     BranchFeature f;
                     f.dataset = dataset;
                     f.label = entry.id;
                     f.spacer_key = entry.spacer_key;
                     f.backwards = backwards;
                     f.walked = walked;
-                    f.node = node_neighbors[i].node;
-                    f.edge = node_neighbors[i].edge;
-                    f.multiplicity = node_neighbors[i].count;
+                    f.node = a.node;
+                    f.edge = a.edge;
                     f.target = int(i) == chosen ? 1 : 0;
 
-                    f.multiplicity_proportion = total > 0. ? node_neighbors[i].count / total : 0.;
-
-                    const Probe &p = probes[i];
-                    f.run_ahead = p.run;
-                    f.run_ends_tip = p.tip ? 1 : 0;
-                    f.run_depth_min_ratio = level > 0. ? p.minimum / level : 0.;
-                    f.run_depth_cv = p.cv;
-                    f.in_degree = neighbors(node_neighbors[i].node, !backwards).size();
+                    f.multiplicity = a.count;
+                    f.multiplicity_proportion = total > 0. ? a.count / total : 0.;
+                    f.previous_over_current = previous > 0. && a.count > 0. ? previous / a.count : 0.;
+                    f.in_degree = neighbors(a.node, !backwards).size();
+                    f.out_degree = neighbors(a.node, backwards).size();
+                    f.branch_min = lowest;
+                    f.branch_max = highest;
+                    f.branch_max_over_min = lowest > 0. ? highest / lowest : 0.;
 
                     if (f.target)
                         ++stats_.positives;
@@ -579,15 +497,15 @@ void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,
             // The reference leaves the graph here, which a mismatch against
             // this sample does. Drop the path and keep scanning outward; the
             // loop above acquires a node again at the next k-mer the graph
-            // holds.
+            // holds, and that node starts a new stretch.
             node = missing;
-            running.clear();
             if (!advance(position))
                 break;
             continue;
         }
 
-        if (record) {
+        const Neighbor taken = node_neighbors[size_t(chosen)];
+        if (steps) {
             // The node the step leaves from, before the walk moves on to the
             // neighbour it takes.
             WalkStep s;
@@ -596,39 +514,25 @@ void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,
             s.spacer_key = entry.spacer_key;
             s.backwards = backwards;
             s.stretch = stretch;
-            s.step = mine.size();
+            s.step = walked;
             s.walked = walked;
             s.node = node;
-            s.edge = node_neighbors[size_t(chosen)].edge;
-            s.multiplicity = node_neighbors[size_t(chosen)].count;
-            s.out_degree = node_neighbors.size();
+            s.edge = taken.edge;
+            s.previous_multiplicity = previous;
+            s.multiplicity = taken.count;
+            s.previous_over_current = previous > 0. && taken.count > 0. ? previous / taken.count : 0.;
             s.in_degree = neighbors(node, !backwards).size();
+            s.out_degree = node_neighbors.size();
             s.at_branch = node_neighbors.size() > 1 ? 1 : 0;
-            mine.push_back(std::move(s));
+            steps->push_back(std::move(s));
         }
 
-        running.push_back(node_neighbors[size_t(chosen)].count);
-        if (running.size() > 2 * k_)
-            running.erase(running.begin());
-        node = node_neighbors[size_t(chosen)].node;
+        previous = taken.count;
+        node = taken.node;
         if (!advance(position))
             break;
         ++walked;
         ++stats_.steps;
-    }
-
-    // Both ratios are taken between two steps of one stretch. Across a break,
-    // where the reference left the graph and the walk picked the path up again
-    // further along, the two nodes are not neighbours, so no ratio is written.
-    if (record) {
-        for (size_t i = 0; i < mine.size(); ++i) {
-            if (i > 0 && mine[i - 1].stretch == mine[i].stretch && mine[i - 1].multiplicity > 0.)
-                mine[i].ratio_previous = mine[i].multiplicity / mine[i - 1].multiplicity;
-            if (i + 1 < mine.size() && mine[i + 1].stretch == mine[i].stretch &&
-                mine[i + 1].multiplicity > 0.)
-                mine[i].ratio_next = mine[i].multiplicity / mine[i + 1].multiplicity;
-        }
-        steps->insert(steps->end(), mine.begin(), mine.end());
     }
 
     if (acquired == 0)
@@ -674,15 +578,14 @@ std::vector<BranchFeature> TopologyFeatures::collect(const std::string &dataset,
 
 // ── Class 3 ──────────────────────────────────────────────────────────────────
 
-// Eight identity and diagnostic columns, then the six features. target is the
-// last column before the features so that a reader of the table can see where
-// the fitting set begins.
+// Seven identity columns and target, then what the graph shows at the branch.
+// target is the last column before them, so that a reader of the table can see
+// where the fitting set begins.
 std::vector<std::string> FeatureWriter::columns() {
-    return {"dataset", "label", "spacer_key", "side", "walked", "node", "edge",
-            "multiplicity", "target",
+    return {"dataset", "label", "spacer_key", "side", "walked", "node", "edge", "target",
             // the features
-            "multiplicity_proportion", "run_ahead", "run_ends_tip",
-            "run_depth_min_ratio", "run_depth_cv", "in_degree"};
+            "multiplicity", "multiplicity_proportion", "previous_over_current",
+            "in_degree", "out_degree", "branch_min", "branch_max", "branch_max_over_min"};
 }
 
 FeatureWriter::FeatureWriter(const std::filesystem::path &file) : file_(file) {
@@ -704,10 +607,10 @@ FeatureWriter::~FeatureWriter() {
 void FeatureWriter::write(const BranchFeature &r) {
     out_ << r.dataset << '\t' << r.label << '\t' << r.spacer_key << '\t'
          << (r.backwards ? "left" : "right") << '\t' << r.walked << '\t' << r.node << '\t'
-         << r.edge << '\t' << tsv(r.multiplicity) << '\t' << r.target << '\t'
-         << tsv(r.multiplicity_proportion) << '\t' << r.run_ahead << '\t'
-         << r.run_ends_tip << '\t' << tsv(r.run_depth_min_ratio) << '\t'
-         << tsv(r.run_depth_cv) << '\t' << r.in_degree << '\n';
+         << r.edge << '\t' << r.target << '\t' << tsv(r.multiplicity) << '\t'
+         << tsv(r.multiplicity_proportion) << '\t' << tsv(r.previous_over_current) << '\t'
+         << r.in_degree << '\t' << r.out_degree << '\t' << tsv(r.branch_min) << '\t'
+         << tsv(r.branch_max) << '\t' << tsv(r.branch_max_over_min) << '\n';
     ++rows_;
 }
 
@@ -749,14 +652,13 @@ void FeatureWriter::finish(const TopologyFeatures::Stats &stats, const std::stri
 
 // ── Class 4 ──────────────────────────────────────────────────────────────────
 
-// Seven identity and position columns, then what the graph states at the node
-// the step leaves from. The rows of one side of one label are in the order the
-// walk took them, so a reader can take the multiplicities of the nodes before a
-// branch straight off consecutive rows.
+// Nine identity and position columns, then what the graph shows at the node the
+// step leaves from. The rows of one side of one label are in the order the walk
+// took them.
 std::vector<std::string> WalkWriter::columns() {
     return {"dataset", "label", "spacer_key", "side", "stretch", "step", "walked",
-            "node", "edge", "multiplicity", "out_degree", "in_degree", "at_branch",
-            "ratio_previous", "ratio_next"};
+            "node", "edge", "previous_multiplicity", "multiplicity", "previous_over_current",
+            "in_degree", "out_degree", "at_branch"};
 }
 
 WalkWriter::WalkWriter(const std::filesystem::path &file) : file_(file) {
@@ -778,9 +680,10 @@ WalkWriter::~WalkWriter() {
 void WalkWriter::write(const WalkStep &s) {
     out_ << s.dataset << '\t' << s.label << '\t' << s.spacer_key << '\t'
          << (s.backwards ? "left" : "right") << '\t' << s.stretch << '\t' << s.step << '\t'
-         << s.walked << '\t' << s.node << '\t' << s.edge << '\t' << tsv(s.multiplicity) << '\t'
-         << s.out_degree << '\t' << s.in_degree << '\t' << s.at_branch << '\t'
-         << tsv(s.ratio_previous) << '\t' << tsv(s.ratio_next) << '\n';
+         << s.walked << '\t' << s.node << '\t' << s.edge << '\t'
+         << tsv(s.previous_multiplicity) << '\t' << tsv(s.multiplicity) << '\t'
+         << tsv(s.previous_over_current) << '\t' << s.in_degree << '\t' << s.out_degree
+         << '\t' << s.at_branch << '\n';
     ++rows_;
 }
 

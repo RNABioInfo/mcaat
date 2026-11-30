@@ -519,9 +519,8 @@ def process(sample, regions, options, logs, metrics, binaries):
                     detail="the feature table is already written")
 
     record = {"run": sample.name, "labelled_regions": regions, "started_utc": utc(),
-              "status": "running", "binaries": binaries, "lookahead": options.lookahead,
-              "probe_nodes": options.probe_nodes, "both_sides": bool(options.both_sides),
-              "threads": options.threads,
+              "status": "running", "binaries": binaries,
+              "both_sides": bool(options.both_sides), "threads": options.threads,
               "downloader": "ena" if options.ena else "sra_toolkit"}
     write_json(sample / "run.json", record)
     try:
@@ -537,9 +536,7 @@ def process(sample, regions, options, logs, metrics, binaries):
 
         command = [options.label_features, "--graph", graph["prefix"],
                    "--labels", options.labels, "--dataset", sample.name,
-                   "--output", table, "--lookahead", options.lookahead,
-                   "--probe-nodes", options.probe_nodes,
-                   "--threads", options.threads]
+                   "--output", table, "--threads", options.threads]
         if not options.no_walk:
             command += ["--walk", features / (sample.name + ".walk.tsv")]
         if options.both_sides:
@@ -615,10 +612,6 @@ def main():
                         help="graph-build memory budget in GiB")
     parser.add_argument("--min-free-gb", type=float, default=50,
                         help="free space to keep in reserve")
-    parser.add_argument("--lookahead", type=int, default=300,
-                        help="bases probed ahead of a neighbour")
-    parser.add_argument("--probe-nodes", type=int, default=2000,
-                        help="nodes one probe may visit")
     parser.add_argument("--both-sides", action="store_true",
                         help="drop a labelled region that maps on one side only")
     parser.add_argument("--no-walk", action="store_true",
@@ -641,8 +634,6 @@ def main():
         parser.error("every run must be an SRR, ERR or DRR accession")
     if not 1 <= options.threads <= 1024 or options.ram_gb <= 1 or options.min_free_gb < 0:
         parser.error("invalid resource settings")
-    if not 1 <= options.lookahead <= 100000 or not 1 <= options.probe_nodes <= 10 ** 7:
-        parser.error("invalid lookahead or probe-node limit")
     if options.limit < 0:
         parser.error("limit cannot be negative")
 

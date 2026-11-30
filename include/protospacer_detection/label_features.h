@@ -65,79 +65,57 @@ class LabelReader {
     static const std::vector<LabelEntry> empty_;
 };
 
-// One neighbour at one branch, with its label and its features.
+// One neighbour at one branch: what the graph shows at the branch node, and
+// whether the reference continues into this neighbour.
 //
-// Nine features, and the reason each one is here. Two conditions decide the
-// set. A feature has to differ between the candidates at a single branch,
-// because a value they all proportion cannot say which of them to take. And it has
-// to be a quantity whose relevance is plain, not a number that happens to
-// correlate.
-//
-// Multiplicity enters only as a ratio. An absolute multiplicity means
-// different things in a metagenome sequenced to one depth than in another, so
-// a model fitted on raw counts does not carry across samples. The raw count is
-// kept beside the identity fields for inspection, not for fitting.
+// Every value is read at the branch node or at the neighbour one step from it.
+// The counts are recorded as they are, and choosing between the neighbours is
+// the job of the model fitted on these rows.
 struct BranchFeature {
-    // identity and diagnostics, not for fitting
     std::string dataset, label, spacer_key;
-    bool backwards = false;  // true walking left of the spacer, false walking right
-    size_t walked = 0;       // bases walked from the spacer when the branch is met
-    uint64_t node = 0, edge = 0;
-    double multiplicity = 0; // the raw count behind the ratios below
-    int target = 0;          // 1 the reference continues here, 0 it does not
+    bool backwards = false;      // true walking left of the spacer, false walking right
+    size_t walked = 0;           // steps taken on this side when the branch is met
+    uint64_t node = 0, edge = 0; // the neighbour, and the edge to it
+    int target = 0;              // 1 when the reference continues into this neighbour
 
-    // This candidate's multiplicity over the sum at the branch. The direct
-    // statement that this branch carries the coverage and its rivals do not.
-    double multiplicity_proportion = 0;
-    // Bases that can be walked from this candidate before the next branch.
-    // A long unbranching stretch is a real contig; a branch that branches again
-    // at once is inside a tangle.
-    size_t run_ahead = 0;
-    // That stretch ends with nothing to continue into. A dead end is not a
-    // genome.
-    int run_ends_tip = 0;
-    // The lowest multiplicity on that stretch, over the running median. The
-    // bottleneck, which is where a chimeric join shows itself and which is
-    // already one of the seven scoring criteria.
-    double run_depth_min_ratio = 0;
-    // How much the multiplicity varies along that stretch. Coverage holding
-    // level is what locally_smooth asks of a whole reconstruction, measured
-    // here for one branch.
-    double run_depth_cv = 0;
-    // Predecessors of the candidate against the direction of travel. A node
-    // several paths enter is a repeat entrance, which is where a walk crosses
-    // from one genome into another.
-    size_t in_degree = 0;
+    double multiplicity = 0;            // the count on the edge to this neighbour
+    double multiplicity_proportion = 0; // that count over the sum of the counts at the branch
+    double previous_over_current = 0;   // the count the walk arrived on, over this count;
+                                        // 0 at the first node of a stretch
+    size_t in_degree = 0;           // this neighbour's neighbours against the direction of travel
+    size_t out_degree = 0;          // its neighbours in the direction of travel
+    double branch_min = 0;          // the lowest count among the neighbours at the branch
+    double branch_max = 0;          // the highest count among them
+    double branch_max_over_min = 0; // branch_max over branch_min
 };
 
 // One step of the reference path, with what the graph states at the node the
 // step leaves from.
 //
-// The table above is the candidates at a branch, one row each. This is the path
-// itself, one row per neighbour the reference takes, in the order taken. A model
-// that reads the multiplicity of the nodes before a branch reads these rows, and
-// the two ratios state the jump from one step to the next without the reader
-// having to line the rows up again.
+// The table above is the neighbours at a branch, one row each. This is the path
+// itself, one row per node the walk leaves, in the order it left them.
 //
-// A ratio is taken between two steps of the same stretch only. Where the
+// The previous count is the count on the edge the walk arrived on. Where the
 // reference leaves the graph the walk keeps scanning outward and picks the path
-// up again further along, and the two nodes either side of that break are not
-// neighbours, so the change in multiplicity across it is not a jump in the
-// graph. The stretch number counts those breaks: 0 before the first one.
+// up again further along, and the node it picks up at was found by lookup, not
+// reached along an edge, so the first node of every stretch has no previous
+// count and carries 0. The stretch number counts those breaks: 0 before the
+// first one.
 struct WalkStep {
     std::string dataset, label, spacer_key;
     bool backwards = false;    // true walking left of the spacer, false walking right
     size_t stretch = 0;        // which run of nodes this step belongs to
-    size_t step = 0;           // steps taken on this side, counting from the spacer
-    size_t walked = 0;         // bases walked from the spacer when the step is taken
+    size_t step = 0;           // steps taken on this side before this one
+    size_t walked = 0;         // the same count as step
     uint64_t node = 0;         // the node the step leaves from
-    uint64_t edge = 0;         // the neighbour it takes
-    double multiplicity = 0;   // that neighbour's count
-    size_t out_degree = 0;     // neighbours in the direction of travel; above 1 is a branch
-    size_t in_degree = 0;      // neighbours against the direction of travel
+    uint64_t edge = 0;         // the edge it leaves on
+    double previous_multiplicity = 0; // the count on the edge the walk arrived on
+    double multiplicity = 0;          // the count on the edge it leaves on
+    double previous_over_current = 0; // previous_multiplicity over multiplicity;
+                                      // 0 at the first node of a stretch
+    size_t in_degree = 0;      // the node's neighbours against the direction of travel
+    size_t out_degree = 0;     // its neighbours in the direction of travel
     int at_branch = 0;         // 1 when out_degree is above 1
-    double ratio_previous = 0; // multiplicity over the previous step's, 0 where there is none
-    double ratio_next = 0;     // multiplicity over the next step's, 0 where there is none
 };
 
 // Class 2. Finds the nodes of a region and collects the features.
@@ -151,8 +129,6 @@ struct WalkStep {
 class TopologyFeatures {
   public:
     struct Options {
-        size_t lookahead = 300;    // bases probed ahead of a neighbour
-        size_t probe_nodes = 2000; // nodes a probe may visit
         bool require_both_sides = false; // drop a region that maps on one side only
     };
     struct Stats {
@@ -179,12 +155,6 @@ class TopologyFeatures {
     size_t k() const { return k_; }
 
   private:
-    struct Probe {
-        size_t run = 0;
-        bool tip = false;
-        double minimum = 0, cv = 0;
-    };
-
     const SDBG &graph_;
     Options options_;
     size_t k_ = 0;
@@ -201,12 +171,9 @@ class TopologyFeatures {
     std::vector<Neighbor> neighbors(uint64_t node, bool backwards) const;
     char added_base(const Neighbor &arc, bool backwards) const;
 
-    Probe probe(uint64_t from, const Neighbor &arc, bool backwards) const;
     void walk(const std::string &dataset, const LabelEntry &entry, const std::string &region,
               size_t start, bool backwards, std::vector<BranchFeature> &out,
               std::vector<WalkStep> *steps);
-    static double median(std::vector<double> values);
-    static double variation(const std::vector<double> &values);
 };
 
 // Class 3. Writes the rows out.
