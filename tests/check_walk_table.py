@@ -47,7 +47,11 @@ STEP_COLUMNS = ["dataset", "label", "spacer_key", "side", "stretch", "step", "wa
                 "previous_over_current", "in_degree", "out_degree", "at_branch"]
 BRANCH_COLUMNS = ["dataset", "label", "spacer_key", "side", "walked", "node", "edge", "target",
                   "multiplicity", "multiplicity_proportion", "previous_over_current",
-                  "in_degree", "out_degree", "branch_min", "branch_max", "branch_max_over_min"]
+                  "in_degree", "out_degree", "branch_min", "branch_max", "branch_max_over_min",
+                  "ahead_reach", "ahead_nodes_max", "ahead_count_min", "ahead_count_max",
+                  "ahead_count_max_over_min", "ahead_merge_depth", "ahead_limit",
+                  "covered_window", "covered_from", "covered_positions", "covered",
+                  "covered_flag"]
 
 
 def table(path):
@@ -73,6 +77,14 @@ def main():
     parser.add_argument("features", type=Path, help="the feature table written beside it")
     parser.add_argument("--summary", type=Path,
                         help="the run's summary; the default is <features>.summary.json")
+    parser.add_argument("--depth", type=int, default=25,
+                        help="the --depth label_features was run with")
+    parser.add_argument("--hit-window", type=int, default=3,
+                        help="the --hit-window label_features was run with")
+    parser.add_argument("--label-window", type=int, default=300,
+                        help="the --label-window label_features was run with")
+    parser.add_argument("--covered-threshold", type=float, default=0.6,
+                        help="the --covered-threshold label_features was run with")
     options = parser.parse_args()
 
     steps = table(options.walk)
@@ -165,6 +177,40 @@ def main():
             check("previous_over_current is the count arrived on over the row's multiplicity",
                   close(float(r["previous_over_current"]), quotient(previous, count)))
 
+            # the table ahead, and the label read from it
+            reach = int(r["ahead_reach"])
+            window, start = int(r["covered_window"]), int(r["covered_from"])
+            positions = int(r["covered_positions"])
+            low, high = float(r["ahead_count_min"]), float(r["ahead_count_max"])
+            check("ahead_reach runs from 1, the neighbour itself, to the table's depth",
+                  1 <= reach <= options.depth)
+            check("ahead_nodes_max is at least 1", int(r["ahead_nodes_max"]) >= 1)
+            check("the neighbour's own count lies between ahead_count_min and ahead_count_max",
+                  low <= count * (1 + 1e-5) and count <= high * (1 + 1e-5))
+            check("ahead_count_max_over_min is ahead_count_max over ahead_count_min",
+                  close(float(r["ahead_count_max_over_min"]), quotient(high, low)))
+            check("ahead_merge_depth is 0 or a column of the table",
+                  0 <= int(r["ahead_merge_depth"]) <= options.depth)
+            check("covered_window lies within the label window",
+                  0 <= window <= options.label_window)
+            check("covered_from is 0 or a position the table can reach, within its depth "
+                  "and the hit window", start == 0 or 1 <= start <= options.depth + options.hit_window)
+            check("covered_positions runs from covered_from to the end of the window",
+                  positions == (window - start + 1 if 1 <= start <= window else 0))
+            check("covered is covered_positions over covered_window",
+                  close(float(r["covered"]), positions / window if window else 0.))
+            check("covered_flag is 1 exactly where covered is above the threshold",
+                  int(r["covered_flag"]) == int(float(r["covered"]) > options.covered_threshold))
+            if int(r["target"]) == 1 and window >= 1:
+                check("the neighbour the reference takes reaches it at the first position",
+                      start == 1)
+        for column in ("covered_window", "ahead_limit"):
+            check(column + " is the same on every row of a branch",
+                  len({r[column] for r in rows}) == 1)
+        merges = sorted(int(r["ahead_merge_depth"]) for r in rows if int(r["ahead_merge_depth"]) > 0)
+        check("the first merge at a branch is shared by at least two of its neighbours",
+              not merges or merges.count(merges[0]) >= 2)
+
     if summary_path.is_file():
         counted = json.loads(summary_path.read_text())
         check("as many walk rows as the summary counted steps",
@@ -189,6 +235,33 @@ def main():
         print("previous_over_current over %d steps: 1st percentile %.3f, median %.3f, 99th %.3f"
               % (len(jumps), jumps[len(jumps) // 100], jumps[len(jumps) // 2],
                  jumps[99 * len(jumps) // 100]))
+
+    # ── what the label says ──────────────────────────────────────────────────
+    def mean(values):
+        return sum(values) / len(values) if values else 0.
+
+    taken = [float(r["covered"]) for r in branches if int(r["target"]) == 1]
+    others = [r for r in branches if int(r["target"]) == 0]
+    flagged = sum(int(r["covered_flag"]) for r in others)
+    print("covered, the neighbour the reference takes: mean %.3f over %d rows"
+          % (mean(taken), len(taken)))
+    print("covered, the other neighbours: mean %.3f over %d rows; covered_flag 1 on %d of them, "
+          "%.1f in 100" % (mean([float(r["covered"]) for r in others]), len(others), flagged,
+                           100 * flagged / max(1, len(others))))
+    print("branches where more than one neighbour has covered_flag 1: %d of %d"
+          % (sum(sum(int(r["covered_flag"]) for r in rows) > 1 for rows in grouped.values()),
+             len(grouped)))
+    print("branches whose table joins two neighbours within the depth: %d; with a full column: %d"
+          % (sum(any(int(r["ahead_merge_depth"]) > 0 for r in rows) for rows in grouped.values()),
+             sum(int(rows[0]["ahead_limit"]) for rows in grouped.values())))
+    back = sorted(int(r["covered_from"]) for r in others if int(r["covered_from"]) > 0)
+    if back:
+        print("other neighbours that reach the reference: %d; the position they reach it at: "
+              "median %d, 10th %d, 90th %d" % (len(back), back[len(back) // 2],
+                                               back[len(back) // 10], back[9 * len(back) // 10]))
+    joined = sum(1 for r in others if int(r["covered_flag"]) and int(r["ahead_merge_depth"]) > 0)
+    print("of the other neighbours with covered_flag 1, %d also meet another neighbour in the table"
+          % joined)
 
     print()
     if failures:

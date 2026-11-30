@@ -4,13 +4,23 @@
 // file is mapped into that sample's graph and walked outward from the spacer.
 // At each node with more than one neighbour, one row is written per neighbour:
 // the neighbour the reference continues into carries target=1, its siblings
-// target=0. Every other column is read from topology and edge multiplicity, so
-// nothing in the table depends on a reference being present.
+// target=0. The columns a model reads come from topology and edge multiplicity
+// alone, so nothing in them depends on a reference being present.
+//
+// At every branch, everything reachable ahead of it is laid out as a table of
+// --depth columns, column d holding the nodes d steps on, with each node marked
+// by the neighbours it can be reached from. The model's ahead_ columns are read
+// from that table. Read against the reference, the same table gives each
+// neighbour its label: q, the first position ahead at which its part of the
+// table reaches the reference; of the --label-window positions ahead, the
+// proportion from q to the end, covered; and 1 in covered_flag when that
+// proportion is above --covered-threshold.
 //
 //   label_features --graph PREFIX --labels labels_by_dataset.json
 //                  --dataset SRR14017550 --output features.tsv
 //                  [--walk walk.tsv] [--threads 28] [--both-sides]
-//                  [--list]
+//                  [--depth 25] [--column-limit 2000] [--hit-window 3]
+//                  [--label-window 300] [--covered-threshold 0.6] [--list]
 //
 // Writes the table and features.tsv.summary.json beside it.
 //
@@ -47,7 +57,14 @@ namespace {
 void usage() {
     std::cerr << "label_features --graph PREFIX --labels FILE --dataset NAME --output FILE\n"
               << "               [--walk FILE] [--threads N] [--both-sides] [--list]\n"
-              << "\n--threads N collects N regions at a time; 0 takes every core.\n";
+              << "               [--depth N] [--column-limit N] [--hit-window N]\n"
+              << "               [--label-window N] [--covered-threshold X]\n"
+              << "\n--threads N collects N regions at a time; 0 takes every core.\n"
+              << "--depth N columns in the table ahead of a branch, 25 by default.\n"
+              << "--column-limit N nodes one column may hold, 2000 by default.\n"
+              << "--hit-window N columns a reference node may sit from its position, 3.\n"
+              << "--label-window N positions ahead the label is counted over, 300.\n"
+              << "--covered-threshold X covered above X gives covered_flag 1, 0.6.\n";
 }
 
 } // namespace
@@ -79,6 +96,16 @@ int main(int argc, char **argv) {
             threads = std::stoul(value());
         else if (flag == "--both-sides")
             options.require_both_sides = true;
+        else if (flag == "--depth")
+            options.depth = std::stoul(value());
+        else if (flag == "--column-limit")
+            options.column_limit = std::stoul(value());
+        else if (flag == "--hit-window")
+            options.hit_window = std::stoul(value());
+        else if (flag == "--label-window")
+            options.label_window = std::stoul(value());
+        else if (flag == "--covered-threshold")
+            options.covered_threshold = std::stod(value());
         else if (flag == "--list")
             list = true;
         else if (flag == "-h" || flag == "--help") {
@@ -97,6 +124,10 @@ int main(int argc, char **argv) {
     }
     if (threads == 0)
         threads = std::max(1u, std::thread::hardware_concurrency());
+    if (options.depth == 0 || options.column_limit == 0) {
+        std::cerr << "--depth and --column-limit must be at least 1\n";
+        return 2;
+    }
 
     try {
         LabelReader reader(labels);

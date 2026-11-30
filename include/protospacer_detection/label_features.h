@@ -27,6 +27,7 @@
 #include <fstream>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace mcaat::proto {
@@ -87,6 +88,31 @@ struct BranchFeature {
     double branch_min = 0;          // the lowest count among the neighbours at the branch
     double branch_max = 0;          // the highest count among them
     double branch_max_over_min = 0; // branch_max over branch_min
+
+    // From the table of everything reachable ahead of the branch, column d
+    // holding the nodes d steps on. Graph only, for the model.
+    size_t ahead_reach = 0;          // the deepest column holding a node from this neighbour
+    size_t ahead_nodes_max = 0;      // the most nodes from this neighbour in one column
+    double ahead_count_min = 0;      // the lowest count into its nodes in one column
+    double ahead_count_max = 0;      // the highest
+    double ahead_count_max_over_min = 0; // ahead_count_max over ahead_count_min
+    size_t ahead_merge_depth = 0;    // the first column where one of its nodes is also reached
+                                     // from another neighbour; 0 if none
+    int ahead_limit = 0;             // 1 when a column of this branch's table was full
+
+    // From the same table against the reference. For the target, never for the model.
+    //
+    // The table reaches the reference again where this neighbour's part of a
+    // column holds the node that spells the position that many steps ahead,
+    // within the hit window. From that node on, this neighbour's path can be
+    // the reference's own, so every position from there to the end of the
+    // window counts as covered.
+    size_t covered_window = 0;    // N: positions ahead the reference spells, up to the label window
+    size_t covered_from = 0;      // q: the first position this neighbour's part of the table
+                                  // reaches the reference at; 0 when it never does
+    size_t covered_positions = 0; // L: N - q + 1 when q lies within the window, otherwise 0
+    double covered = 0;           // L over N
+    int covered_flag = 0;         // 1 when covered is above the threshold
 };
 
 // One step of the reference path, with what the graph states at the node the
@@ -130,6 +156,14 @@ class TopologyFeatures {
   public:
     struct Options {
         bool require_both_sides = false; // drop a region that maps on one side only
+        // Columns in the table ahead of a branch. The nodes reachable in d steps
+        // grow about sevenfold every 10 steps, and at 30 four in five branches
+        // fill a column; a bubble made by one differing base rejoins at 24.
+        size_t depth = 25;
+        size_t column_limit = 2000;      // nodes one column may hold
+        size_t hit_window = 3;           // columns a reference node may sit from its position
+        size_t label_window = 300;       // positions ahead the label is counted over
+        double covered_threshold = 0.6;  // covered above this gives covered_flag 1
     };
     struct Stats {
         size_t entries = 0, mapped = 0, unmapped = 0;
@@ -171,9 +205,22 @@ class TopologyFeatures {
     std::vector<Neighbor> neighbors(uint64_t node, bool backwards) const;
     char added_base(const Neighbor &arc, bool backwards) const;
 
+    // The region's positions, by the node that spells each one.
+    using Reference = std::unordered_map<uint64_t, std::vector<size_t>>;
+
+    // What the table ahead of one branch gives one of its neighbours.
+    struct Ahead {
+        size_t reach = 0, nodes_max = 0, merge_depth = 0;
+        double count_min = 0, count_max = 0;
+        bool limit = false;
+        size_t window = 0, from = 0, positions = 0;
+    };
+    std::vector<Ahead> ahead(const std::vector<Neighbor> &start, bool backwards, size_t position,
+                             size_t region_size, const Reference &reference) const;
+
     void walk(const std::string &dataset, const LabelEntry &entry, const std::string &region,
-              size_t start, bool backwards, std::vector<BranchFeature> &out,
-              std::vector<WalkStep> *steps);
+              const Reference &reference, size_t start, bool backwards,
+              std::vector<BranchFeature> &out, std::vector<WalkStep> *steps);
 };
 
 // Class 3. Writes the rows out.
