@@ -55,14 +55,16 @@ def read(paths):
     frames = [pd.read_csv(p, sep="\t", usecols=BRANCH + LABEL + FEATURES, dtype=types)
               for p in paths]
     frame = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
+    # Kept as categories: as Python strings, three columns over tens of
+    # millions of rows would take gigabytes.
     for column in ("dataset", "label", "side"):
-        frame[column] = frame[column].astype(str)
+        frame[column] = frame[column].astype("category")
     return frame
 
 
 def split(frame, unit, test_fraction, valid_fraction, seed):
     """Assign every row to train, valid or test by its run, or by its labelled region."""
-    units = sorted(frame[unit].unique())
+    units = sorted(str(u) for u in frame[unit].unique())
     if len(units) < 3:
         raise SystemExit("holding out by %s needs at least three of them, there are %d; "
                          "--hold-out label tests the script on a single run" % (unit, len(units)))
@@ -72,7 +74,11 @@ def split(frame, unit, test_fraction, valid_fraction, seed):
     part = {u: "test" for u in order[:n_test]}
     part.update({u: "valid" for u in order[n_test:n_test + n_valid]})
     part.update({u: "train" for u in order[n_test + n_valid:]})
-    return frame[unit].map(part)
+    # Through the category codes, one byte a row, rather than a string a row.
+    parts = ["test", "train", "valid"]
+    lookup = np.array([parts.index(part.get(str(c), "train"))
+                       for c in frame[unit].cat.categories], dtype=np.int8)
+    return pd.Categorical.from_codes(lookup[frame[unit].cat.codes.to_numpy()], categories=parts)
 
 
 def picks(frame, score):
@@ -114,7 +120,9 @@ def main():
     frame = read(options.tables)
     rows = len(frame)
     frame = frame[frame["covered_window"] >= options.min_window].reset_index(drop=True)
-    frame["branch"] = frame.groupby(BRANCH, sort=False).ngroup()
+    # observed=True: only the combinations present, not every run with every
+    # label with every side.
+    frame["branch"] = frame.groupby(BRANCH, sort=False, observed=True).ngroup()
     say("rows read %d; with at least %d positions ahead %d, at %d branches, from %d runs"
         % (rows, options.min_window, len(frame), frame["branch"].nunique(),
            frame["dataset"].nunique()))
