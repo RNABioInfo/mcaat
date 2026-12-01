@@ -5,10 +5,15 @@ At a branch the model gives every neighbour a number from 0 to 1, its estimate
 of covered: the proportion of the positions ahead that the neighbour's path can
 share with the reference. MCAAT takes the neighbour with the highest estimate.
 
-The inputs are the columns read from the graph alone. The identity columns, the
-old 0/1 target and the covered_ columns, which are read against the reference,
-are never inputs; covered is the value fitted, with LightGBM's cross-entropy
-objective, which takes a target anywhere from 0 to 1.
+The inputs are columns read from the graph alone. By default, --inputs node,
+they are the eight read at the branch node and at the neighbour one step on:
+the count, its proportion, previous over current, the neighbour's in- and
+out-degree, and the branch's lowest, highest and highest over lowest count.
+--inputs all adds the seven ahead_ columns read from the table ahead of the
+branch, which a model then needs built wherever it is used. The identity
+columns, the old 0/1 target and the covered_ columns, which are read against
+the reference, are never inputs; covered is the value fitted, with LightGBM's
+cross-entropy objective, which takes a target anywhere from 0 to 1.
 
 Whole runs are held out, so no branch of a test run is seen in fitting, and a
 further set of runs is held out of fitting to decide when to stop adding trees.
@@ -21,8 +26,12 @@ the estimates with the actual covered, in ten bins.
 Only branches with at least --min-window positions ahead are used, 300 by
 default, since covered is counted over those positions.
 
+Beside the model it saves model_check.tsv: 1000 test rows, their inputs as the
+model received them and LightGBM's estimate for each, so that an evaluation of
+the model outside LightGBM can be checked against LightGBM's own.
+
     python3 scripts/train_branch_model.py /vol/d/data/ml/features_all.tsv \\
-        --out /vol/d/data/ml/model
+        --inputs node --out /vol/d/data/ml/model_node
 
 With one run only, --hold-out label holds out labelled regions instead of runs.
 That shows the script runs end to end, not that the model carries to a sample
@@ -39,20 +48,23 @@ import lightgbm
 import numpy as np
 import pandas as pd
 
-FEATURES = ["multiplicity", "multiplicity_proportion", "previous_over_current",
-            "in_degree", "out_degree", "branch_min", "branch_max", "branch_max_over_min",
-            "ahead_reach", "ahead_nodes_max", "ahead_count_min", "ahead_count_max",
-            "ahead_count_max_over_min", "ahead_merge_depth", "ahead_limit"]
+# Read at the branch node, and at the neighbour one step on.
+NODE = ["multiplicity", "multiplicity_proportion", "previous_over_current",
+        "in_degree", "out_degree", "branch_min", "branch_max", "branch_max_over_min"]
+# Read from the table ahead of the branch.
+AHEAD = ["ahead_reach", "ahead_nodes_max", "ahead_count_min", "ahead_count_max",
+         "ahead_count_max_over_min", "ahead_merge_depth", "ahead_limit"]
+INPUTS = {"node": NODE, "all": NODE + AHEAD}
 BRANCH = ["dataset", "label", "side", "walked"]
 LABEL = ["target", "covered_window", "covered", "covered_flag"]
 
 
-def read(paths):
+def read(paths, inputs):
     types = {"dataset": "category", "label": "category", "side": "category",
              "walked": np.int32, "target": np.int8, "covered_window": np.int32,
              "covered": np.float32, "covered_flag": np.int8}
-    types.update({f: np.float32 for f in FEATURES})
-    frames = [pd.read_csv(p, sep="\t", usecols=BRANCH + LABEL + FEATURES, dtype=types)
+    types.update({f: np.float32 for f in inputs})
+    frames = [pd.read_csv(p, sep="\t", usecols=BRANCH + LABEL + inputs, dtype=types)
               for p in paths]
     frame = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
     # Kept as categories: as Python strings, three columns over tens of
@@ -103,6 +115,9 @@ def main():
     parser.add_argument("--test-fraction", type=float, default=0.2)
     parser.add_argument("--valid-fraction", type=float, default=0.1,
                         help="of what is left after the test set, held out to stop adding trees")
+    parser.add_argument("--inputs", choices=sorted(INPUTS), default="node",
+                        help="node: the eight columns read at the branch node; "
+                             "all: those and the seven read from the table ahead")
     parser.add_argument("--min-window", type=int, default=300,
                         help="branches with fewer positions ahead are not used")
     parser.add_argument("--trees", type=int, default=2000, help="the most trees to add")
@@ -117,12 +132,14 @@ def main():
         print(text, flush=True)
         lines.append(text)
 
-    frame = read(options.tables)
+    inputs = INPUTS[options.inputs]
+    frame = read(options.tables, inputs)
     rows = len(frame)
     frame = frame[frame["covered_window"] >= options.min_window].reset_index(drop=True)
     # observed=True: only the combinations present, not every run with every
     # label with every side.
     frame["branch"] = frame.groupby(BRANCH, sort=False, observed=True).ngroup()
+    say("inputs, --inputs %s: %s" % (options.inputs, " ".join(inputs)))
     say("rows read %d; with at least %d positions ahead %d, at %d branches, from %d runs"
         % (rows, options.min_window, len(frame), frame["branch"].nunique(),
            frame["dataset"].nunique()))
@@ -146,8 +163,8 @@ def main():
         objective="cross_entropy", n_estimators=options.trees, learning_rate=0.05,
         num_leaves=63, min_child_samples=100, subsample=0.8, subsample_freq=1,
         colsample_bytree=0.9, n_jobs=options.threads, random_state=options.seed, verbose=-1)
-    model.fit(sets["train"][FEATURES], sets["train"]["covered"],
-              eval_set=[(sets["valid"][FEATURES], sets["valid"]["covered"])],
+    model.fit(sets["train"][inputs], sets["train"]["covered"],
+              eval_set=[(sets["valid"][inputs], sets["valid"]["covered"])],
               callbacks=[lightgbm.early_stopping(50, verbose=False)])
     say("trees kept %d of at most %d, chosen on the held-out validation set"
         % (model.best_iteration_ or options.trees, options.trees))
@@ -155,7 +172,15 @@ def main():
                               num_iteration=model.best_iteration_)
 
     test = sets["test"].copy()
-    test["estimate"] = model.predict(test[FEATURES], num_iteration=model.best_iteration_)
+    test["estimate"] = model.predict(test[inputs], num_iteration=model.best_iteration_)
+    # LightGBM's own estimates for 1000 test rows, with the inputs as the model
+    # received them, for checking an evaluation of the model made elsewhere.
+    sample = test.sample(n=min(1000, len(test)), random_state=options.seed)
+    with open(options.out / "model_check.tsv", "w") as out:
+        out.write("\t".join(inputs + ["estimate"]) + "\n")
+        for values, estimate in zip(sample[inputs].to_numpy(dtype=np.float32),
+                                    sample["estimate"].to_numpy()):
+            out.write("\t".join("%.9g" % v for v in values) + "\t%.17g\n" % estimate)
     test["random"] = 0.  # every neighbour ties, so each scores its share of the branch
     close = test.groupby("branch")["multiplicity_proportion"].max() < 0.6
     results = {"the model": picks(test, "estimate"),
@@ -184,11 +209,12 @@ def main():
     say()
     gain = model.booster_.feature_importance(importance_type="gain")
     say("what the trees split on, as a proportion of the total gain:")
-    for name, share in sorted(zip(FEATURES, gain / gain.sum()), key=lambda p: -p[1]):
+    for name, share in sorted(zip(inputs, gain / gain.sum()), key=lambda p: -p[1]):
         say("  %-26s %5.1f in 100" % (name, 100 * share))
     say()
-    say("written: %s, %s, %s; %.0f s" % (options.out / "model.txt", options.out / "split.tsv",
-                                         options.out / "report.txt", time.time() - began))
+    say("written: %s, %s, %s, %s; %.0f s" % (options.out / "model.txt", options.out / "model_check.tsv",
+                                             options.out / "split.tsv", options.out / "report.txt",
+                                             time.time() - began))
     (options.out / "report.txt").write_text("\n".join(lines) + "\n")
     return 0
 
