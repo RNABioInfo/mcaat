@@ -204,6 +204,8 @@ std::string tsv(double value) {
 
 } // namespace
 
+std::string table_number(double value) { return tsv(value); }
+
 // ── Class 1 ──────────────────────────────────────────────────────────────────
 
 const std::vector<LabelEntry> LabelReader::empty_{};
@@ -390,29 +392,34 @@ char TopologyFeatures::added_base(const Neighbor &arc, bool backwards) const {
 // its neighbours. A node carries one mark for each neighbour it can be reached
 // from in exactly that many steps, so the two arms of a bubble meet in one node
 // that carries both marks. Only the current column is held: the next one is
-// every node one step on from it, a node reached twice kept once, and a column
-// holds at most column_limit nodes.
+// every node one step on from it, a node reached twice kept once with the
+// counts into it added up. A column holds at most column_limit nodes; when more
+// are reached, the column_limit with the highest count into them are kept, the
+// lower node first on equal counts, and the rest are not followed further.
 //
-// A neighbour reaches the reference at the first column whose part for that
-// neighbour holds the node spelling a position ahead, at most hit_window
-// positions from the column, so an arm a few bases longer or shorter than the
-// reference still counts. A node a full column has to leave out is still
-// checked, so the limit cannot hide the reference from the label.
+// Given a probe, the table is also read against the reference. A neighbour
+// reaches the reference at the first column whose part for that neighbour holds
+// the node spelling a position ahead, at most hit_window positions from the
+// column, so an arm a few bases longer or shorter than the reference still
+// counts. A node a full column leaves out is still checked, so the limit cannot
+// hide the reference from the label.
 std::vector<TopologyFeatures::Ahead> TopologyFeatures::ahead(const std::vector<Neighbor> &start,
-                                                             bool backwards, size_t position,
-                                                             size_t region_size,
-                                                             const Reference &reference) const {
+                                                             bool backwards,
+                                                             const Probe *probe) const {
     const size_t n = start.size();
     std::vector<Ahead> out(n);
+    const size_t position = probe ? probe->position : 0;
     // The positions ahead that the reference spells.
-    const size_t spelled = backwards ? position : region_size - k_ - position;
+    const size_t spelled = !probe ? 0 : backwards ? position : probe->region_size - k_ - position;
 
     // For each neighbour, the first column at which its part of the table
     // reaches the reference, and the position it reaches there.
     std::vector<size_t> first_column(n, 0), first_position(n, 0);
     const auto check = [&](uint64_t node, unsigned marks, size_t c) {
-        const auto spelt = reference.find(node);
-        if (spelt == reference.end())
+        if (!probe)
+            return;
+        const auto spelt = probe->reference->find(node);
+        if (spelt == probe->reference->end())
             return;
         for (size_t q : spelt->second) {
             const long offset = backwards ? long(position) - long(q) : long(q) - long(position);
@@ -479,14 +486,22 @@ std::vector<TopologyFeatures::Ahead> TopologyFeatures::ahead(const std::vector<N
                 if (found != where.end()) {
                     next[found->second].marks |= e.marks;
                     next[found->second].count += a.count;
-                } else if (next.size() < options_.column_limit) {
+                } else {
                     where.emplace(a.node, next.size());
                     next.push_back({a.node, e.marks, a.count});
-                } else {
-                    full = true;
-                    check(a.node, e.marks, c + 1);
                 }
             }
+        if (next.size() > options_.column_limit) {
+            const auto higher = [](const Entry &a, const Entry &b) {
+                return a.count != b.count ? a.count > b.count : a.node < b.node;
+            };
+            std::nth_element(next.begin(), next.begin() + long(options_.column_limit), next.end(),
+                             higher);
+            for (size_t j = options_.column_limit; j < next.size(); ++j)
+                check(next[j].node, next[j].marks, c + 1);
+            next.resize(options_.column_limit);
+            full = true;
+        }
         column.swap(next);
     }
 
@@ -494,11 +509,69 @@ std::vector<TopologyFeatures::Ahead> TopologyFeatures::ahead(const std::vector<N
     for (size_t i = 0; i < n; ++i) {
         Ahead &a = out[i];
         a.limit = full;
+        if (!probe)
+            continue;
         a.window = window;
         a.from = first_position[i];
         a.positions = a.from >= 1 && a.from <= window ? window - a.from + 1 : 0;
     }
     return out;
+}
+
+std::vector<BranchFeature> TopologyFeatures::describe(const std::vector<Neighbor> &node_neighbors,
+                                                      bool backwards, double previous,
+                                                      const Probe *probe) const {
+    std::vector<BranchFeature> rows;
+    if (node_neighbors.empty())
+        return rows;
+    // What the branch node shows, once for all its neighbours.
+    double total = 0., lowest = node_neighbors.front().count, highest = lowest;
+    for (const auto &a : node_neighbors) {
+        total += a.count;
+        lowest = std::min(lowest, a.count);
+        highest = std::max(highest, a.count);
+    }
+    const auto table = ahead(node_neighbors, backwards, probe);
+    rows.reserve(node_neighbors.size());
+    for (size_t i = 0; i < node_neighbors.size(); ++i) {
+        const auto &a = node_neighbors[i];
+        BranchFeature f;
+        f.backwards = backwards;
+        f.node = a.node;
+        f.edge = a.edge;
+
+        f.multiplicity = a.count;
+        f.multiplicity_proportion = total > 0. ? a.count / total : 0.;
+        f.previous_over_current = previous > 0. && a.count > 0. ? previous / a.count : 0.;
+        f.in_degree = neighbors(a.node, !backwards).size();
+        f.out_degree = neighbors(a.node, backwards).size();
+        f.branch_min = lowest;
+        f.branch_max = highest;
+        f.branch_max_over_min = lowest > 0. ? highest / lowest : 0.;
+
+        const Ahead &t = table[i];
+        f.ahead_reach = t.reach;
+        f.ahead_nodes_max = t.nodes_max;
+        f.ahead_count_min = t.count_min;
+        f.ahead_count_max = t.count_max;
+        f.ahead_count_max_over_min = t.count_min > 0. ? t.count_max / t.count_min : 0.;
+        f.ahead_merge_depth = t.merge_depth;
+        f.ahead_limit = t.limit ? 1 : 0;
+        if (probe) {
+            f.covered_window = t.window;
+            f.covered_from = t.from;
+            f.covered_positions = t.positions;
+            f.covered = t.window ? double(t.positions) / double(t.window) : 0.;
+            f.covered_flag = f.covered > options_.covered_threshold ? 1 : 0;
+        }
+        rows.push_back(std::move(f));
+    }
+    return rows;
+}
+
+std::vector<BranchFeature> TopologyFeatures::branch(const std::vector<Neighbor> &node_neighbors,
+                                                    bool backwards, double previous) const {
+    return describe(node_neighbors, backwards, previous, nullptr);
 }
 
 void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,
@@ -572,48 +645,15 @@ void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,
             if (chosen < 0)
                 ++stats_.branches_skipped;
             else {
-                // What the branch node shows, once for all its neighbours.
-                double total = 0., lowest = node_neighbors.front().count, highest = lowest;
-                for (const auto &a : node_neighbors) {
-                    total += a.count;
-                    lowest = std::min(lowest, a.count);
-                    highest = std::max(highest, a.count);
-                }
-                const auto table = ahead(node_neighbors, backwards, position, region.size(), reference);
-                for (size_t i = 0; i < node_neighbors.size(); ++i) {
-                    const auto &a = node_neighbors[i];
-                    BranchFeature f;
+                const Probe probe{position, region.size(), &reference};
+                auto rows = describe(node_neighbors, backwards, previous, &probe);
+                for (size_t i = 0; i < rows.size(); ++i) {
+                    BranchFeature &f = rows[i];
                     f.dataset = dataset;
                     f.label = entry.id;
                     f.spacer_key = entry.spacer_key;
-                    f.backwards = backwards;
                     f.walked = walked;
-                    f.node = a.node;
-                    f.edge = a.edge;
                     f.target = int(i) == chosen ? 1 : 0;
-
-                    f.multiplicity = a.count;
-                    f.multiplicity_proportion = total > 0. ? a.count / total : 0.;
-                    f.previous_over_current = previous > 0. && a.count > 0. ? previous / a.count : 0.;
-                    f.in_degree = neighbors(a.node, !backwards).size();
-                    f.out_degree = neighbors(a.node, backwards).size();
-                    f.branch_min = lowest;
-                    f.branch_max = highest;
-                    f.branch_max_over_min = lowest > 0. ? highest / lowest : 0.;
-
-                    const Ahead &t = table[i];
-                    f.ahead_reach = t.reach;
-                    f.ahead_nodes_max = t.nodes_max;
-                    f.ahead_count_min = t.count_min;
-                    f.ahead_count_max = t.count_max;
-                    f.ahead_count_max_over_min = t.count_min > 0. ? t.count_max / t.count_min : 0.;
-                    f.ahead_merge_depth = t.merge_depth;
-                    f.ahead_limit = t.limit ? 1 : 0;
-                    f.covered_window = t.window;
-                    f.covered_from = t.from;
-                    f.covered_positions = t.positions;
-                    f.covered = t.window ? double(t.positions) / double(t.window) : 0.;
-                    f.covered_flag = f.covered > options_.covered_threshold ? 1 : 0;
 
                     if (f.target)
                         ++stats_.positives;

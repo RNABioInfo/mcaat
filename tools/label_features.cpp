@@ -19,7 +19,7 @@
 //   label_features --graph PREFIX --labels labels_by_dataset.json
 //                  --dataset SRR14017550 --output features.tsv
 //                  [--walk walk.tsv] [--threads 28] [--both-sides]
-//                  [--depth 25] [--column-limit 2000] [--hit-window 3]
+//                  [--depth 25] [--column-limit 10000] [--hit-window 3]
 //                  [--label-window 300] [--covered-threshold 0.6] [--list]
 //
 // Writes the table and features.tsv.summary.json beside it.
@@ -61,7 +61,8 @@ void usage() {
               << "               [--label-window N] [--covered-threshold X]\n"
               << "\n--threads N collects N regions at a time; 0 takes every core.\n"
               << "--depth N columns in the table ahead of a branch, 25 by default.\n"
-              << "--column-limit N nodes one column may hold, 2000 by default.\n"
+              << "--column-limit N nodes one column may hold, 10000 by default; a column that\n"
+              << "                 reaches more keeps the N with the highest count into them.\n"
               << "--hit-window N columns a reference node may sit from its position, 3.\n"
               << "--label-window N positions ahead the label is counted over, 300.\n"
               << "--covered-threshold X covered above X gives covered_flag 1, 0.6.\n";

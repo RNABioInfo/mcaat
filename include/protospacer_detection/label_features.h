@@ -160,7 +160,11 @@ class TopologyFeatures {
         // grow about sevenfold every 10 steps, and at 30 four in five branches
         // fill a column; a bubble made by one differing base rejoins at 24.
         size_t depth = 25;
-        size_t column_limit = 2000;      // nodes one column may hold
+        // Nodes one column may hold. When more are reached, the ones with the
+        // highest count into them are kept and the rest are not followed. On
+        // ten labelled regions of SRR14017565, 2000 filled a column at 21 in
+        // 100 branches, 5000 at 2 of 2718 branches and 10000 at none.
+        size_t column_limit = 10000;
         size_t hit_window = 3;           // columns a reference node may sit from its position
         size_t label_window = 300;       // positions ahead the label is counted over
         double covered_threshold = 0.6;  // covered above this gives covered_flag 1
@@ -177,6 +181,12 @@ class TopologyFeatures {
         void add(const Stats &other);
     };
 
+    // A neighbour of a node: the node, the edge to it and the count on that edge.
+    struct Neighbor {
+        uint64_t node = 0, edge = 0;
+        double count = 0;
+    };
+
     explicit TopologyFeatures(const SDBG &graph);
     TopologyFeatures(const SDBG &graph, Options options);
 
@@ -185,7 +195,18 @@ class TopologyFeatures {
     // and passing none collects the branch rows alone at no extra cost.
     std::vector<BranchFeature> collect(const std::string &dataset, const LabelEntry &entry,
                                        std::vector<WalkStep> *steps = nullptr);
+
+    // The columns a model reads, for every neighbour at one branch, computed as
+    // collect computes them, with no reference: the identity and label columns
+    // stay empty. The neighbours are the branch node's, in the direction of
+    // travel, as the graph gives them, and previous is the count on the edge the
+    // walk arrived on, 0 when it arrived on none. The graph is only read, so
+    // any number of threads may call this at once.
+    std::vector<BranchFeature> branch(const std::vector<Neighbor> &node_neighbors, bool backwards,
+                                      double previous) const;
+
     const Stats &stats() const { return stats_; }
+    const Options &options() const { return options_; }
     size_t k() const { return k_; }
 
   private:
@@ -198,30 +219,43 @@ class TopologyFeatures {
     // measured here is the feature the extension sees.
     std::string label(uint64_t node) const;
     uint64_t find_node(const std::string &word) const;
-    struct Neighbor {
-        uint64_t node = 0, edge = 0;
-        double count = 0;
-    };
     std::vector<Neighbor> neighbors(uint64_t node, bool backwards) const;
     char added_base(const Neighbor &arc, bool backwards) const;
 
     // The region's positions, by the node that spells each one.
     using Reference = std::unordered_map<uint64_t, std::vector<size_t>>;
 
-    // What the table ahead of one branch gives one of its neighbours.
+    // Where a branch sits in its region, for reading the table against the
+    // region's reference.
+    struct Probe {
+        size_t position = 0, region_size = 0;
+        const Reference *reference = nullptr;
+    };
+
+    // What the table ahead of one branch gives one of its neighbours. The last
+    // three are read against the reference and stay 0 without a probe.
     struct Ahead {
         size_t reach = 0, nodes_max = 0, merge_depth = 0;
         double count_min = 0, count_max = 0;
         bool limit = false;
         size_t window = 0, from = 0, positions = 0;
     };
-    std::vector<Ahead> ahead(const std::vector<Neighbor> &start, bool backwards, size_t position,
-                             size_t region_size, const Reference &reference) const;
+    std::vector<Ahead> ahead(const std::vector<Neighbor> &start, bool backwards,
+                             const Probe *probe) const;
+
+    // One row per neighbour at a branch: the model's columns, and with a probe
+    // the label columns as well.
+    std::vector<BranchFeature> describe(const std::vector<Neighbor> &node_neighbors, bool backwards,
+                                        double previous, const Probe *probe) const;
 
     void walk(const std::string &dataset, const LabelEntry &entry, const std::string &region,
               const Reference &reference, size_t start, bool backwards,
               std::vector<BranchFeature> &out, std::vector<WalkStep> *steps);
 };
+
+// A number as FeatureWriter writes it into the table: a whole number in full,
+// any other to six significant digits.
+std::string table_number(double value);
 
 // Class 3. Writes the rows out.
 class FeatureWriter {
