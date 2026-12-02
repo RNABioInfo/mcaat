@@ -520,7 +520,7 @@ std::vector<TopologyFeatures::Ahead> TopologyFeatures::ahead(const std::vector<N
 
 std::vector<BranchFeature> TopologyFeatures::describe(const std::vector<Neighbor> &node_neighbors,
                                                       bool backwards, double previous,
-                                                      const Probe *probe) const {
+                                                      const Probe *probe, bool with_table) const {
     std::vector<BranchFeature> rows;
     if (node_neighbors.empty())
         return rows;
@@ -531,7 +531,8 @@ std::vector<BranchFeature> TopologyFeatures::describe(const std::vector<Neighbor
         lowest = std::min(lowest, a.count);
         highest = std::max(highest, a.count);
     }
-    const auto table = ahead(node_neighbors, backwards, probe);
+    const auto table = with_table || probe ? ahead(node_neighbors, backwards, probe)
+                                           : std::vector<Ahead>(node_neighbors.size());
     rows.reserve(node_neighbors.size());
     for (size_t i = 0; i < node_neighbors.size(); ++i) {
         const auto &a = node_neighbors[i];
@@ -570,8 +571,9 @@ std::vector<BranchFeature> TopologyFeatures::describe(const std::vector<Neighbor
 }
 
 std::vector<BranchFeature> TopologyFeatures::branch(const std::vector<Neighbor> &node_neighbors,
-                                                    bool backwards, double previous) const {
-    return describe(node_neighbors, backwards, previous, nullptr);
+                                                    bool backwards, double previous,
+                                                    bool table) const {
+    return describe(node_neighbors, backwards, previous, nullptr, table);
 }
 
 void TopologyFeatures::walk(const std::string &dataset, const LabelEntry &entry,

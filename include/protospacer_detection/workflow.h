@@ -1,6 +1,7 @@
 #ifndef MCAAT_PROTOSPACER_WORKFLOW_H
 #define MCAAT_PROTOSPACER_WORKFLOW_H
 
+#include "protospacer_detection/branch_model.h"
 #include "sdbg/sdbg.h"
 #include <array>
 #include <csignal>
@@ -37,6 +38,9 @@ struct WorkflowOptions {
     // repeat reported in the sample (except an explicitly allowed crossing).
     bool source_array_crossing = false, expand_candidates = false;
     bool repeat_barrier = true;
+    // The model coverage method ml extends with, fitted by
+    // scripts/train_branch_model.py.
+    std::filesystem::path branch_model;
 };
 struct SpacerSource {
     std::string id, array, original_spacer, original_repeat, spacer, repeat;
@@ -109,6 +113,17 @@ struct CoverageFit {
     std::vector<double> abundance, predicted;
     double objective = 0., error = 0.;
 };
+// One path of the ml method, from the target's end node outward: the nodes, the
+// bases they add, the count on each edge taken, and for each step the model's
+// estimate for the neighbour taken, 1 where the step left a node with one
+// neighbour. cost is the sum of -log2 of those estimates.
+struct MlPath {
+    std::vector<uint64_t> nodes;
+    std::string bases, stop;
+    std::vector<double> counts, estimates;
+    double cost = 0.;
+    bool limited = false;
+};
 struct TargetCandidate {
     size_t query = 0, placement = 0, begin = 0, end = 0, mismatches = 0;
     size_t anchor_prefix = 0, evidence_rank = size_t(-1);
@@ -130,6 +145,11 @@ struct TargetCandidate {
     double mixture_stability = 0., mixture_abundance = 0., mixture_error = 0.;
     size_t mixture_candidates = 0, mixture_backgrounds = 0;
     std::string mixture_origin;
+    // The ml method: whether both sides were joined into a contig, its score
+    // (the summed cost of both sides over the contig's length), and the lowest
+    // estimate of any turn on it.
+    bool ml_paired = false;
+    double ml_score = -1., ml_lowest = -1.;
 };
 
 // One owner for graph access, detection, extension, filtering and output.
@@ -159,6 +179,10 @@ class ProtospacerWorkflow {
     std::vector<uint8_t> query_limited_;
     std::vector<std::array<double, 3>> query_timings_;
     std::map<std::string, double> timings_;
+    // The ml method's model, and the reader of what a branch node shows,
+    // computed as label_features computes it for the training rows.
+    std::unique_ptr<BranchModel> branch_model_;
+    std::unique_ptr<TopologyFeatures> branch_table_;
     static volatile std::sig_atomic_t interrupted_;
     static void interrupt(int signal);
 
@@ -263,6 +287,21 @@ class ProtospacerWorkflow {
     TargetCandidate select_mixture(const TargetCandidate &seed, std::vector<TargetCandidate> candidates,
                                    std::string &audit, size_t &work) const;
     int run_seeded();
+
+    // The ml method. model_estimates gives the model's estimate for each of a
+    // branch node's neighbours, arcs being neighbors(node, backwards) and
+    // previous the count on the edge the walk arrived on (0 when none).
+    // extend_ml keeps the best beam_width paths on one side and returns the
+    // finished ones; select_ml joins the two sides into the contig with the
+    // lowest score.
+    std::vector<double> model_estimates(uint64_t node, const std::vector<GraphArc> &arcs,
+                                        bool backwards, double previous) const;
+    int ml_step(MlPath &path, const GraphArc &arc, double estimate, const TargetCandidate &candidate,
+                bool backwards) const;
+    std::vector<MlPath> extend_ml(const TargetCandidate &candidate, bool backwards, size_t &work,
+                                  size_t limit) const;
+    void select_ml(TargetCandidate &candidate, const std::vector<MlPath> &left,
+                   const std::vector<MlPath> &right) const;
 };
 } // namespace mcaat::proto
 #endif

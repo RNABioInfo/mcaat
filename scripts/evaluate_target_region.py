@@ -21,8 +21,8 @@ after prediction, on frozen outputs.
 Layout: ROOT/SRR*/<stage folder>/ with either
   discovery: run_summary.json, ContiguousPaths.fasta, associations.tsv,
              CandidateProtospacers.fasta
-  seeded:    summary.json, viral_contigs_evidence.fasta, extensions.tsv,
-             protospacers.fasta
+  seeded:    summary.json, viral_contigs_<method>.fasta (evidence or ml),
+             extensions.tsv, protospacers.fasta
 
 Example:
   python3 evaluate_target_region.py --root /vol/d/data/copsac \
@@ -88,7 +88,11 @@ def load_stage(folder):
         summary = json.loads((folder / 'summary.json').read_text())
         if summary.get('status') != 'complete':
             return None
-        contigs = read_fasta(folder / 'viral_contigs_evidence.fasta')
+        # The contigs of the run's method: viral_contigs_evidence.fasta for the
+        # evidence method, viral_contigs_ml.fasta for the ml method.
+        methods = [m.get('method') for m in summary.get('methods', [])]
+        method = methods[0] if len(methods) == 1 else 'evidence'
+        contigs = read_fasta(folder / f'viral_contigs_{method}.fasta')
         targets = read_fasta(folder / 'protospacers.fasta')
         intervals = collections.defaultdict(set)
         for row in read_tsv(folder / 'extensions.tsv'):

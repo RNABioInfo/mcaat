@@ -16,11 +16,15 @@
 #include <sstream>
 #include <stdexcept>
 #include <tuple>
+#include <unordered_map>
 #include <zlib.h>
 
 namespace mcaat::proto {
 namespace fs = std::filesystem;
 static constexpr uint64_t missing = std::numeric_limits<uint64_t>::max();
+// The ml method reports a contig only if every turn on it has an estimate above
+// this: the line covered_flag draws in label_features (--covered-threshold).
+static constexpr double ml_turn_estimate = 0.6;
 
 volatile std::sig_atomic_t ProtospacerWorkflow::interrupted_ = 0;
 void ProtospacerWorkflow::interrupt(int signal) { interrupted_ = signal; }
@@ -69,7 +73,7 @@ void ProtospacerWorkflow::print_help() {
                  "--crispr-repeat-barrier false.\n"
                  "--extension-seeds DIR: extend ALL saved candidate starts from this "
                  "workflow directory.\n"
-                 "--coverage-method poisson|negbin|huber|flow|lookahead|mixture|evidence|all --nb-dispersion 10 "
+                 "--coverage-method poisson|negbin|huber|flow|lookahead|mixture|evidence|ml|all --nb-dispersion 10 "
                  "--min-contig-length 500\n"
                  "Seeded mode uses local MEGAHIT-derived graph rules and keeps up to "
                  "max-flank-length on EACH side.\n"
@@ -78,6 +82,17 @@ void ProtospacerWorkflow::print_help() {
                  "Evidence filters: --max-contig-length 0 --min-flank-per-side 0\n"
                  "--min-branch-support 0 --max-reported-contigs 0 (0 disables a limit).\n"
                  "--candidate-pool FILE.tsv.gz: optional prediction-only mixture/evidence cache.\n"
+                 "ml: none of the methods above. At every branch the model of --branch-model "
+                 "estimates, for each neighbour, the proportion of the positions ahead its path "
+                 "shares with a reference; taking a neighbour costs -log2 of that estimate. Each "
+                 "side keeps the beam-width paths of lowest summed cost, up to max-flank-length; "
+                 "the two sides are joined into the contig of lowest summed cost over its length, "
+                 "both at least min-extension-flank long; per target, the lowest-scoring contig is "
+                 "reported if every turn on it has an estimate above 0.6. Walk limits only: a node "
+                 "at most max-node-visits times per path, never back into the target, and a stop at "
+                 "a CRISPR repeat word (--crispr-repeat-barrier).\n"
+                 "--branch-model model.txt: the model ml uses (scripts/train_branch_model.py); "
+                 "model_check.tsv must sit beside it.\n"
                  "--expand-candidates false: experimental broader evidence search.\n"
                  "No reference-guided path selection.\n"
                  "Output must be new or empty. All counts and search limits are "
@@ -106,9 +121,11 @@ WorkflowOptions ProtospacerWorkflow::parse_options(int argc, char **argv) {
             o.extension_seeds = value;
         else if (flag == "--candidate-pool")
             o.candidate_pool = value;
+        else if (flag == "--branch-model")
+            o.branch_model = value;
         else if (flag == "--coverage-method") {
-            if (value != "poisson" && value != "negbin" && value != "huber" && value != "flow" && value != "lookahead" && value != "mixture" && value != "evidence" && value != "all")
-                throw std::invalid_argument("coverage method must be poisson, negbin, huber, flow, lookahead, mixture, evidence or all");
+            if (value != "poisson" && value != "negbin" && value != "huber" && value != "flow" && value != "lookahead" && value != "mixture" && value != "evidence" && value != "ml" && value != "all")
+                throw std::invalid_argument("coverage method must be poisson, negbin, huber, flow, lookahead, mixture, evidence, ml or all");
             o.coverage_method = value;
         } else if (flag == "--correct-spacer-boundaries" || flag == "--save-search" ||
                    flag == "--filter-extension-artifacts" || flag == "--source-array-crossing" || flag == "--expand-candidates" ||
@@ -252,6 +269,13 @@ WorkflowOptions ProtospacerWorkflow::parse_options(int argc, char **argv) {
         throw std::invalid_argument("expand candidates requires evidence mode and saved seeds");
     if (!o.candidate_pool.empty() && ((o.coverage_method != "mixture" && o.coverage_method != "evidence") || o.extension_seeds.empty() || !fs::is_regular_file(o.candidate_pool)))
         throw std::invalid_argument("candidate pool requires mixture/evidence, saved seeds and a readable gzip TSV");
+    if ((o.coverage_method == "ml") != !o.branch_model.empty())
+        throw std::invalid_argument("--coverage-method ml and --branch-model go together");
+    if (!o.branch_model.empty()) {
+        if (!fs::is_regular_file(o.branch_model))
+            throw std::invalid_argument("branch model file does not exist");
+        o.branch_model = fs::absolute(o.branch_model);
+    }
     if (!o.protospacers.empty()) {
         if (!fs::is_regular_file(o.protospacers))
             throw std::invalid_argument("supplied protospacer FASTA does not exist");
@@ -2520,6 +2544,19 @@ int ProtospacerWorkflow::run() {
     compute_spacer_depth();
     if (!options_.extension_seeds.empty()) {
         finish("prepare_spacers");
+        if (!options_.branch_model.empty()) {
+            branch_model_ = std::make_unique<BranchModel>(options_.branch_model);
+            branch_table_ = std::make_unique<TopologyFeatures>(*graph_);
+            std::cout << "Branch model " << options_.branch_model.string() << ": "
+                      << branch_model_->trees() << " trees over " << branch_model_->names().size()
+                      << " inputs; its estimates agree with LightGBM's on the "
+                      << branch_model_->checked() << " rows of model_check.tsv. "
+                      << (branch_model_->reads_table()
+                              ? "It reads the table ahead of a branch, which is built at every branch.\n"
+                              : "It reads only what the branch node shows; no table ahead is built.\n")
+                      << std::flush;
+            finish("load_branch_model");
+        }
         return run_seeded();
     }
     if (options_.save_search)
@@ -4330,6 +4367,246 @@ TargetCandidate ProtospacerWorkflow::select_mixture(const TargetCandidate &seed,
     return none;
 }
 
+std::vector<double> ProtospacerWorkflow::model_estimates(uint64_t node, const std::vector<GraphArc> &arcs,
+                                                         bool backwards, double previous) const {
+    // Every input but previous_over_current depends on the branch alone, and
+    // the walks of one search meet the same branch many times. Each thread
+    // keeps those inputs per node and direction, one row of the model's inputs
+    // per neighbour, and starts over once it holds 100000 branches. The graph
+    // never changes, so a kept row is the row it would compute again.
+    static thread_local std::unordered_map<uint64_t, std::vector<float>> kept;
+    const size_t m = branch_model_->names().size();
+    const uint64_t key = node * 2 + (backwards ? 1 : 0);
+    auto found = kept.find(key);
+    if (found == kept.end()) {
+        if (kept.size() >= 100000)
+            kept.clear();
+        std::vector<TopologyFeatures::Neighbor> start;
+        start.reserve(arcs.size());
+        for (const auto &a : arcs)
+            start.push_back({a.node, a.edge, a.count});
+        std::vector<float> rows;
+        rows.reserve(arcs.size() * m);
+        for (const auto &f : branch_table_->branch(start, backwards, 0., branch_model_->reads_table())) {
+            const auto x = branch_model_->inputs(f);
+            rows.insert(rows.end(), x.begin(), x.end());
+        }
+        found = kept.emplace(key, std::move(rows)).first;
+    }
+    const int p = branch_model_->previous_input();
+    std::vector<double> estimates;
+    estimates.reserve(arcs.size());
+    for (size_t i = 0; i < arcs.size(); ++i) {
+        std::vector<float> x(found->second.begin() + long(i * m), found->second.begin() + long((i + 1) * m));
+        if (p >= 0)
+            x[size_t(p)] = BranchModel::as_read(previous > 0. && arcs[i].count > 0. ? previous / arcs[i].count : 0.);
+        estimates.push_back(branch_model_->estimate(x));
+    }
+    return estimates;
+}
+
+int ProtospacerWorkflow::ml_step(MlPath &path, const GraphArc &arc, double estimate,
+                                 const TargetCandidate &candidate, bool backwards) const {
+    // 2: the step is not allowed, and the path stays as it was. 1: the path
+    // ends with this step, at the largest flank or before a CRISPR repeat
+    // word. 0: the path goes on.
+    if (std::find(candidate.anchor.begin(), candidate.anchor.end(), arc.node) != candidate.anchor.end())
+        return 2;
+    if (size_t(std::count(path.nodes.begin(), path.nodes.end(), arc.node)) >= options_.max_visits)
+        return 2;
+    path.nodes.push_back(arc.node);
+    path.bases += added_base(arc, backwards);
+    path.counts.push_back(arc.count);
+    path.estimates.push_back(estimate);
+    path.cost -= std::log2(std::max(1e-12, estimate));
+    if (options_.repeat_barrier && !candidate.allow_crossing) {
+        // The word ending at the newest base. While the flank is shorter than
+        // a word, the word takes the rest from the target's own bases at this
+        // side's boundary.
+        const size_t w = repeat_word_length;
+        std::string word;
+        if (path.bases.size() < w) {
+            auto inner = (candidate.anchor_prefix ? label(candidate.anchor.front()).substr(0, candidate.anchor_prefix)
+                                                  : std::string()) + candidate.target;
+            if (backwards)
+                std::reverse(inner.begin(), inner.end());
+            const size_t needed = w - path.bases.size();
+            word = (inner.size() > needed ? inner.substr(inner.size() - needed) : inner) + path.bases;
+        } else {
+            word = path.bases.substr(path.bases.size() - w);
+        }
+        if (repeat_word(word, backwards)) {
+            const size_t keep = path.bases.size() > w ? path.bases.size() - w : 0;
+            path.bases.resize(keep);
+            path.nodes.resize(keep + 1);
+            path.counts.resize(keep);
+            path.estimates.resize(keep);
+            path.cost = 0.;
+            for (double e : path.estimates)
+                path.cost -= std::log2(std::max(1e-12, e));
+            path.stop = "crispr_repeat";
+            return 1;
+        }
+    }
+    if (path.bases.size() + (backwards ? candidate.anchor_prefix : 0) >= options_.max_flank) {
+        path.stop = "maximum_flank";
+        return 1;
+    }
+    return 0;
+}
+
+std::vector<MlPath> ProtospacerWorkflow::extend_ml(const TargetCandidate &candidate, bool backwards,
+                                                   size_t &work, size_t limit) const {
+    const size_t padding = backwards ? candidate.anchor_prefix : 0;
+    const auto lower = [](const MlPath &a, const MlPath &b) {
+        return a.cost != b.cost ? a.cost < b.cost : a.bases < b.bases;
+    };
+    MlPath start;
+    start.nodes = {backwards ? candidate.anchor.front() : candidate.anchor.back()};
+    std::vector<MlPath> frontier{start}, finished;
+    // A path is finished only where it cannot go on: a dead end, the largest
+    // flank, a CRISPR repeat word, no neighbour it may step to, or the work
+    // limit. One shorter than min-extension-flank cannot be a side of a contig.
+    const auto finish = [&](MlPath &&p) {
+        if (p.bases.size() + padding >= options_.min_flank)
+            finished.push_back(std::move(p));
+    };
+    while (!frontier.empty()) {
+        std::vector<MlPath> next;
+        for (auto &p : frontier) {
+            if (interrupted_ || work >= limit) {
+                p.stop = interrupted_ ? "interrupted" : "query_work_limit";
+                p.limited = true;
+                finish(std::move(p));
+                continue;
+            }
+            ++work;
+            const auto arcs = neighbors(p.nodes.back(), backwards);
+            if (arcs.empty()) {
+                p.stop = "dead_end";
+                finish(std::move(p));
+                continue;
+            }
+            // A node with one neighbour is no turn: estimate 1, cost 0.
+            const auto estimates = arcs.size() > 1
+                ? model_estimates(p.nodes.back(), arcs, backwards, p.counts.empty() ? 0. : p.counts.back())
+                : std::vector<double>{1.};
+            bool stepped = false;
+            for (size_t i = 0; i < arcs.size(); ++i) {
+                MlPath child = p;
+                const int outcome = ml_step(child, arcs[i], estimates[i], candidate, backwards);
+                if (outcome == 2)
+                    continue;
+                stepped = true;
+                if (outcome == 1)
+                    finish(std::move(child));
+                else
+                    next.push_back(std::move(child));
+            }
+            if (!stepped) {
+                p.stop = "no_neighbour_allowed";
+                finish(std::move(p));
+            }
+        }
+        // The best beam_width paths go on: those of lowest summed cost. Every
+        // path in next has taken the same number of steps.
+        if (next.size() > options_.beam_width) {
+            std::partial_sort(next.begin(), next.begin() + long(options_.beam_width), next.end(), lower);
+            next.resize(options_.beam_width);
+        }
+        frontier = std::move(next);
+    }
+    // Of the finished paths, the beam_width of lowest cost per base, each once.
+    const auto per_base = [](const MlPath &p) { return p.cost / double(std::max<size_t>(1, p.bases.size())); };
+    std::sort(finished.begin(), finished.end(), [&](const MlPath &a, const MlPath &b) {
+        if (per_base(a) != per_base(b))
+            return per_base(a) < per_base(b);
+        if (a.bases.size() != b.bases.size())
+            return a.bases.size() > b.bases.size();
+        return a.bases < b.bases;
+    });
+    finished.erase(std::unique(finished.begin(), finished.end(),
+                               [](const MlPath &a, const MlPath &b) { return a.bases == b.bases; }),
+                   finished.end());
+    if (finished.size() > options_.beam_width)
+        finished.resize(options_.beam_width);
+    return finished;
+}
+
+void ProtospacerWorkflow::select_ml(TargetCandidate &c, const std::vector<MlPath> &left,
+                                    const std::vector<MlPath> &right) const {
+    c.ml_paired = c.extended = false;
+    const std::string middle = spell(c.anchor);
+    c.sequence = middle;
+    const auto walk = [&](const MlPath &p, bool backwards) {
+        ExtensionWalk w;
+        w.nodes = p.nodes;
+        w.bases = p.bases;
+        w.stop = p.stop;
+        w.all_counts = w.counts = p.counts;
+        for (size_t j = 1; j <= p.counts.size(); ++j)
+            w.sample_positions.push_back(j);
+        for (double e : p.estimates)
+            w.branch_costs.push_back(-std::log2(std::max(1e-12, e)));
+        w.branch_loss = p.cost;
+        w.limited = p.limited;
+        w.anchor_padding = backwards ? c.anchor_prefix : 0;
+        w.external = true;
+        return w;
+    };
+    if (left.empty() || right.empty()) {
+        c.reason = left.empty() && right.empty() ? "no_flank_on_either_side"
+                   : left.empty()                ? "no_left_flank"
+                                                 : "no_right_flank";
+        return;
+    }
+    // Every pair of a left and a right path, by the contig's score: the summed
+    // cost of both sides over the contig's length.
+    std::vector<std::tuple<double, size_t, size_t, size_t>> pairs;
+    for (size_t l = 0; l < left.size(); ++l)
+        for (size_t r = 0; r < right.size(); ++r) {
+            const size_t length = left[l].bases.size() + middle.size() + right[r].bases.size();
+            if (length >= options_.min_contig_length)
+                pairs.emplace_back((left[l].cost + right[r].cost) / double(length),
+                                   std::numeric_limits<size_t>::max() - length, l, r);
+        }
+    std::sort(pairs.begin(), pairs.end());
+    std::map<uint64_t, size_t> inside;
+    for (auto n : c.anchor)
+        ++inside[n];
+    for (const auto &[score, order, l, r] : pairs) {
+        // The joined contig visits a node at most max-node-visits times.
+        auto visits = inside;
+        bool allowed = true;
+        for (const MlPath *p : {&left[l], &right[r]})
+            for (size_t j = 1; j < p->nodes.size() && allowed; ++j)
+                allowed = ++visits[p->nodes[j]] <= options_.max_visits;
+        if (!allowed)
+            continue;
+        c.left = walk(left[l], true);
+        c.right = walk(right[r], false);
+        auto bases = c.left.bases;
+        std::reverse(bases.begin(), bases.end());
+        c.sequence = bases + middle + c.right.bases;
+        std::vector<uint64_t> path(c.left.nodes.rbegin(), c.left.nodes.rend());
+        path.insert(path.end(), c.anchor.begin() + 1, c.anchor.end());
+        path.insert(path.end(), c.right.nodes.begin() + 1, c.right.nodes.end());
+        if (spell(path) != c.sequence)
+            throw std::runtime_error("ml contig is not the graph walk it was built from");
+        double lowest = 1.;
+        for (const MlPath *p : {&left[l], &right[r]})
+            for (double e : p->estimates)
+                lowest = std::min(lowest, e);
+        c.ml_paired = true;
+        c.ml_score = score;
+        c.ml_lowest = lowest;
+        c.limited = left[l].limited || right[r].limited;
+        c.reason = "two_sided_contig";
+        return;
+    }
+    c.reason = "no_two_sided_contig";
+}
+
 int ProtospacerWorkflow::run_seeded() {
     auto seeds = load_extension_seeds();
     const auto cached_candidates = load_candidate_pool(seeds);
@@ -4359,7 +4636,7 @@ int ProtospacerWorkflow::run_seeded() {
                 "limited\tambiguous\twork\t"
                 "tips_removed\tbubbles_removed\tweak_links_"
                 "removed\tsequence\tleft_counts\tright_counts\t"
-                "left_scored_positions\tright_scored_positions\tleft_branch_bits\tright_branch_bits\tselection_cost\tleft_seed_flow\tright_seed_flow\tleft_remaining_flow\tright_remaining_flow\tsupport_cost\tleft_flow_decisions\tright_flow_decisions\treported\trepresentative_rank\tmixture_stability\tmixture_abundance\tmixture_error\tmixture_candidates\tmixture_backgrounds\tmixture_origin\tevidence_rank\tevidence_score\tarray_support\ttarget_support\tbranch_support\tsame_start_representative_query\n";
+                "left_scored_positions\tright_scored_positions\tleft_branch_bits\tright_branch_bits\tselection_cost\tleft_seed_flow\tright_seed_flow\tleft_remaining_flow\tright_remaining_flow\tsupport_cost\tleft_flow_decisions\tright_flow_decisions\treported\trepresentative_rank\tmixture_stability\tmixture_abundance\tmixture_error\tmixture_candidates\tmixture_backgrounds\tmixture_origin\tevidence_rank\tevidence_score\tarray_support\ttarget_support\tbranch_support\tsame_start_representative_query\tml_score\tml_lowest_estimate\n";
     std::vector<std::string> summaries;
     std::unique_ptr<gzFile_s, int (*)(gzFile)> candidate_audit(nullptr, &gzclose);
     if (options_.coverage_method == "lookahead") {
@@ -4397,6 +4674,12 @@ int ProtospacerWorkflow::run_seeded() {
             << ",\"crispr_repeat_word_length\":" << repeat_word_length
             << ",\"crispr_repeat_words\":" << repeat_words_forward_.size()
             << ",\"threads\":" << options_.threads
+            << ",\n\"branch_model\":" << json(options_.branch_model.string())
+            << ",\"branch_model_trees\":" << (branch_model_ ? branch_model_->trees() : 0)
+            << ",\"branch_model_checked_rows\":" << (branch_model_ ? branch_model_->checked() : 0)
+            << ",\"branch_model_reads_table\":" << (branch_model_ && branch_model_->reads_table() ? "true" : "false")
+            << ",\"ml_turn_estimate\":" << ml_turn_estimate
+            << ",\n\"ml_policy\":\"at every branch the model's estimate of covered for each neighbour; a turn costs -log2 of it; per side the beam-width paths of lowest summed cost, up to max-flank-length; both sides joined into the contig of lowest summed cost over its length, each side at least min-extension-flank; per target the lowest-scoring contig, reported if every turn on it is estimated above ml_turn_estimate; walk limits: max-node-visits, never back into the target, stop at a CRISPR repeat word; no count-based costs, pruning, coverage gates, filters or ranks\""
             << ",\n\"score_policy\":\"mean branch surprisal plus read-span-weighted coverage loss; initial window used for calibration only\""
             << ",\n\"lookahead_policy\":\"two read-spans, 256 unitig-entry edges, 512 operations per probe; at most one eighth of query work per flank for probing; first-two-fork family quotas; no hard weak-link pruning; independent prefix selection; top 50 regions\""
             << ",\n\"expand_candidates\":" << (options_.expand_candidates ? "true" : "false")
@@ -4460,7 +4743,11 @@ int ProtospacerWorkflow::run_seeded() {
                 continue;
             }
             try {
-                if (method == "mixture" || method == "evidence") {
+                if (method == "ml") {
+                    auto left = extend_ml(c, true, work[i], options_.max_work / 2);
+                    auto right = extend_ml(c, false, work[i], options_.max_work);
+                    select_ml(c, left, right);
+                } else if (method == "mixture" || method == "evidence") {
                     std::vector<TargetCandidate> pool;
                     if (options_.candidate_pool.empty()) pool = mixture_candidates(c, work[i]);
                     else {
@@ -4622,6 +4909,40 @@ int ProtospacerWorkflow::run_seeded() {
             if (!errors[i].empty())
                 throw std::runtime_error(numbered("Q", predictions[i].query + 1) + ": " + errors[i]);
         if (method == "evidence") select_evidence_regions(seeds,evidence_rows,predictions);
+        // ml: the lower contig score first, then the longer contig.
+        const auto ml_ahead = [&](size_t a, size_t b) {
+            const auto &x = predictions[a], &y = predictions[b];
+            if (x.ml_score != y.ml_score)
+                return x.ml_score < y.ml_score;
+            if (x.sequence.size() != y.sequence.size())
+                return x.sequence.size() > y.sequence.size();
+            return x.query < y.query;
+        };
+        if (method == "ml") {
+            // For each target, the start whose contig scores lowest is the one
+            // considered; it is reported only if every turn on it has an
+            // estimate above ml_turn_estimate.
+            std::map<std::string, size_t> best;
+            for (size_t i = 0; i < predictions.size(); ++i)
+                if (predictions[i].ml_paired) {
+                    auto found = best.find(predictions[i].target_id);
+                    if (found == best.end() || ml_ahead(i, found->second))
+                        best[predictions[i].target_id] = i;
+                }
+            for (size_t i = 0; i < predictions.size(); ++i) {
+                auto &c = predictions[i];
+                if (!c.ml_paired)
+                    continue;
+                if (best.at(c.target_id) != i)
+                    c.reason = "another_start_of_this_target_scored_lower";
+                else if (c.ml_lowest <= ml_turn_estimate)
+                    c.reason = "a_turn_estimated_at_most_0.6";
+                else {
+                    c.extended = true;
+                    c.reason = "accepted";
+                }
+            }
+        }
         double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         start = std::chrono::steady_clock::now();
         const size_t span = std::max(size_t(graph_->k() + 1), options_.read_length > size_t(graph_->k())
@@ -4641,6 +4962,8 @@ int ProtospacerWorkflow::run_seeded() {
             if (predictions[i].extended && (method != "evidence" || predictions[i].evidence_rank != size_t(-1)))
                 ordered.push_back(i);
         std::sort(ordered.begin(), ordered.end(), [&](size_t a, size_t b) {
+            if (method == "ml")
+                return ml_ahead(a, b);
             const auto &x = predictions[a];
             const auto &y = predictions[b];
             return supported_representative(x, y);
@@ -4764,7 +5087,7 @@ int ProtospacerWorkflow::run_seeded() {
                      << '\t';
             if (c.same_start_representative != size_t(-1))
                 evidence << numbered("Q", c.same_start_representative + 1);
-            evidence << '\n';
+            evidence << '\t' << c.ml_score << '\t' << c.ml_lowest << '\n';
         }
         evidence.flush();
         double grouping = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();

@@ -200,10 +200,12 @@ class TopologyFeatures {
     // collect computes them, with no reference: the identity and label columns
     // stay empty. The neighbours are the branch node's, in the direction of
     // travel, as the graph gives them, and previous is the count on the edge the
-    // walk arrived on, 0 when it arrived on none. The graph is only read, so
-    // any number of threads may call this at once.
+    // walk arrived on, 0 when it arrived on none. With table false the table
+    // ahead is not built and the ahead_ columns stay 0, for a model that reads
+    // only what the branch node shows. The graph is only read, so any number
+    // of threads may call this at once.
     std::vector<BranchFeature> branch(const std::vector<Neighbor> &node_neighbors, bool backwards,
-                                      double previous) const;
+                                      double previous, bool table = true) const;
 
     const Stats &stats() const { return stats_; }
     const Options &options() const { return options_; }
@@ -244,9 +246,10 @@ class TopologyFeatures {
                              const Probe *probe) const;
 
     // One row per neighbour at a branch: the model's columns, and with a probe
-    // the label columns as well.
+    // the label columns as well. Without the table, the ahead_ columns stay 0.
     std::vector<BranchFeature> describe(const std::vector<Neighbor> &node_neighbors, bool backwards,
-                                        double previous, const Probe *probe) const;
+                                        double previous, const Probe *probe,
+                                        bool with_table = true) const;
 
     void walk(const std::string &dataset, const LabelEntry &entry, const std::string &region,
               const Reference &reference, size_t start, bool backwards,
