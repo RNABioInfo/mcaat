@@ -17,7 +17,7 @@ namespace fs = std::filesystem;
 struct Settings {
     std::string input_files; // Path to the input files
     std::string graph_input;  // Path to a pre-built SDBG graph folder (skips build step)
-    double ram = 0.0; // Maximum RAM usage in gigabytes
+    double ram = 0.0; // Memory budget in GB. Convert with value_parser::gb_to_bytes for libraries that take bytes
     size_t threads = 0; // Number of threads to use
     std::string output_folder; // Output directory path. Empty until chosen by CLI or settings file.
     std::string graph_folder; // Folder for graph data
@@ -29,7 +29,7 @@ struct Settings {
 
     struct CycleFinderSettings {
         uint64_t threshold_multiplicity = 20; // Minimum multiplicity threshold
-        bool low_abundance = true; // Flag to enable low abundance mode
+        bool low_abundance = false; // Keep edges seen only once: finds rarer arrays, but also more false ones
         int cycle_max_length = 100; // Maximum length of a cycle
         int cycle_min_length = 46; // Minimum length of a cycle
     } cycle_finder_settings;
@@ -60,10 +60,13 @@ struct Settings {
     // Get maximum available threads
     size_t max_threads() const;
 
-    // Validate settings and return status map
+    // Path prefix of the graph files to load: the given graph, or the one this run builds
+    string graph_prefix() const;
+
+    // Check all settings without changing anything on disk: name -> (valid, value or problem)
     map<string, pair<bool, string>> validate_settings() const;
 
-    // Print settings summary and return erroneous properties
+    // Print each invalid setting to stderr and return their names, empty when all are valid
     string print_settings();
 
     // Read settings values from a simple key=value file. Lines starting with # or // are ignored.
@@ -78,6 +81,7 @@ struct Settings {
     // threshold-multiplicity=20
     // low-abundance=true
     // autoclean=true
+    // Returns false when the file cannot be opened. Throws std::runtime_error on an invalid value.
     bool LoadFromFile(const std::string& path);
 };
 

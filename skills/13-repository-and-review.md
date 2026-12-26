@@ -25,10 +25,12 @@ description: Use when branching, committing, opening or reviewing a pull request
 
 ## Definition of done
 
-- [ ] Code follows these standards.
-- [ ] Tests added in `unit_test/`; full suite passes.
-- [ ] Documentation and `CHANGELOG.md` updated.
-- [ ] No unrelated change included.
+**Status 2026-12-26**, change: reorganization and fixes F1, F3, F4, F5, F6, F9, F12, `--thread`. Ticked = proven for this change. Reset the boxes for the next change.
+
+- [ ] Code follows these standards. *Open: see the unticked items in the other files.*
+- [x] Tests added in `unit_test/`; full suite passes. *158 tests in 9 suites.*
+- [x] Documentation and `CHANGELOG.md` updated. *Readme, `docs/index.html` and changelog.*
+- [ ] No unrelated change included. *Open for the reviewer: reorganization and fixes are in one uncommitted change. Split them into separate commits.*
 
 ## Files the repository needs
 

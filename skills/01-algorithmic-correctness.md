@@ -40,8 +40,10 @@ description: Use when changing cycle finding, spacer extraction, Cas scoring or 
 
 ## Checklist
 
-- [ ] The contract and limits are documented in the header.
-- [ ] A test with a known answer fails without the change and passes with it.
-- [ ] Output is identical at 1, 2 and 8 threads.
-- [ ] Divisors, empty inputs and the largest ids are handled.
-- [ ] Any change to scientific output is in `CHANGELOG.md`.
+**Status 2026-12-26**, change: reorganization and fixes F1, F3, F4, F5, F6, F9, F12, `--thread`. Ticked = proven for this change. Reset the boxes for the next change.
+
+- [x] The contract and limits are documented in the header. *`cycle_finder.h` states contract and limits.*
+- [x] A test with a known answer fails without the change and passes with it. *Each fix was undone in a scratch copy and its test failed.*
+- [x] Output is identical at 1, 2 and 8 threads. *Also at 3, 4 and 8 threads in the tests, on synthetic data.*
+- [ ] Divisors, empty inputs and the largest ids are handled. *Zero divisors and empty inputs are handled. Open: no run with ids above 4 billion.*
+- [x] Any change to scientific output is in `CHANGELOG.md`. *See Unreleased.*

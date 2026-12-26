@@ -19,6 +19,7 @@ add_library(mcaat_core STATIC
     cli/phage_curate_command.cpp
     config/settings.cpp
     config/system_info.cpp
+    config/value_parser.cpp
     crispr_array/cycle_finder.cpp
     crispr_array/evaluation.cpp
     crispr_array/filters.cpp
@@ -32,6 +33,7 @@ add_library(mcaat_core STATIC
     graph/sdbg_build.cpp
     io/reads.cpp
     pipeline/pipeline.cpp
+    pipeline/run_artifacts.cpp
     protospacer_detection/isolate_protospacers.cpp
     protospacer_detection/phage_curator.cpp
 )

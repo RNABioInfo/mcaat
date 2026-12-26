@@ -10,6 +10,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "definitions.h"
 #include "sorting/kmer_counter.h"
@@ -22,6 +23,9 @@ class SDBGBuild {
 public:
     SDBGBuild(Settings settings);
     ~SDBGBuild();
+
+    /// Command line for MEGAHIT's read2sdbg step. The memory limit is in bytes.
+    static std::vector<std::string> Read2SdbgArguments(const Settings& settings);
 private:
     std::ofstream lib_file;
     std::string WriteLibFile();

@@ -11,6 +11,9 @@
 #include <stdexcept>
 #include <thread>
 
+#include "mcaat/config/system_info.h"
+#include "mcaat/config/value_parser.h"
+
 string Settings::get_timestamp() {
     auto now = chrono::system_clock::now();
     auto in_time_t = chrono::system_clock::to_time_t(now);
@@ -25,39 +28,54 @@ size_t Settings::max_threads() const {
 
 map<string, pair<bool, string>> Settings::validate_settings() const {
     map<string, pair<bool, string>> settings_message_map;
-    
-    // Check input files — skipped when a pre-built graph is provided
-    bool input_valid = !graph_input.empty() || (!input_files.empty() && [&]() {
+    auto report = [&](const string& name, bool valid, const string& value, const string& problem) {
+        settings_message_map[name] = make_pair(valid, valid ? value : problem);
+    };
+
+    if (graph_input.empty()) {
         istringstream iss(input_files);
-        string tok;
-        while (iss >> tok)
-            if (!fs::exists(tok)) return false;
-        return true;
-    }());
-    settings_message_map["Input Files"] = make_pair(input_valid,
-        input_valid ? (graph_input.empty() ? input_files : "(graph mode)")
-                    : "File(s) not found: " + input_files);
+        string token, missing;
+        size_t file_count = 0;
+        for (; iss >> token; ++file_count)
+            if (!fs::exists(token)) missing += " " + token;
+        report("Input Files", file_count >= 1 && file_count <= 2 && missing.empty(), input_files,
+               missing.empty() ? "One or two input files are required, got " + to_string(file_count)
+                               : "File(s) not found:" + missing);
+    } else {
+        const string prefix = graph_prefix();
+        report("Input Graph", fs::exists(prefix + ".sdbg_info"), graph_input,
+               "No SDBG graph found at " + graph_input + " (expected file " + prefix + ".sdbg_info)");
+    }
 
-    // Check RAM (using reasonable default max of 128GB if not specified)
-    string ram_str = to_string(ram).substr(0, to_string(ram).find(".") + 3);
-    bool ram_valid = ram > 1.0;
-    settings_message_map["RAM"] = make_pair(ram_valid, 
-        ram_valid ? ram_str + " GB" : 
-        "Value " + ram_str + " GB is invalid (must be greater than 1 GB)");
+    ostringstream ram_text;
+    ram_text << fixed << setprecision(2) << ram << " GB";
+    const double total_ram = get_total_system_ram();
+    const bool ram_fits = total_ram <= 0.0 || ram <= total_ram;
+    report("RAM", ram >= 1.0 && ram_fits, ram_text.str(),
+           "Value " + ram_text.str() + " is invalid (" +
+               (ram_fits ? "must be at least 1 GB" : "exceeds the system memory") + ")");
 
-    // Check threads
-    size_t max_t = max_threads();
-    bool threads_valid = threads > 0 && threads <= max_t;
-    settings_message_map["Threads"] = make_pair(threads_valid, 
-        threads_valid ? to_string(threads) + " thread(s)" : 
-        "Value " + to_string(threads) + " is invalid (must be between 1 and " + to_string(max_t) + ")");
+    // hardware_concurrency() may return 0 when the number is unknown.
+    const size_t max_t = max_threads();
+    report("Threads", threads > 0 && (max_t == 0 || threads <= max_t), to_string(threads) + " thread(s)",
+           "Value " + to_string(threads) + " is invalid (must be between 1 and " + to_string(max_t) + ")");
 
-    // Check folder paths
-    bool output_valid = !output_folder.empty();
-    settings_message_map["Output Folder"] = make_pair(output_valid, 
-        output_valid ? output_folder : "Invalid output folder");
+    report("Output Folder", !output_folder.empty(), output_folder, "Invalid output folder");
+
+    auto report_range = [&](const string& name, int low, int high) {
+        const string range = to_string(low) + "-" + to_string(high);
+        report(name, low <= high, range, "Minimum is greater than maximum: " + range);
+    };
+    report_range("Cycle Length", cycle_finder_settings.cycle_min_length, cycle_finder_settings.cycle_max_length);
+    report_range("Spacer Length", dna_sequence_settings.spacer_min_length, dna_sequence_settings.spacer_max_length);
+    report_range("Repeat Length", dna_sequence_settings.repeat_min_length, dna_sequence_settings.repeat_max_length);
 
     return settings_message_map;
+}
+
+string Settings::graph_prefix() const {
+    if (graph_input.empty()) return graph_folder + "/graph";
+    return fs::is_directory(graph_input) ? graph_input + "/graph" : graph_input;
 }
 
 string Settings::print_settings() {
@@ -65,8 +83,8 @@ string Settings::print_settings() {
     auto settings_map = validate_settings();
     for (const auto& [key, value] : settings_map) {
         if (!value.first) {
-            erroneous_properties += key + " ";
-            cout << "  [✗] " << key << ": " << value.second << "\n";
+            erroneous_properties += (erroneous_properties.empty() ? "" : ", ") + key;
+            cerr << "  [✗] " << key << ": " << value.second << "\n";
         }
     }
     return erroneous_properties;
@@ -128,50 +146,30 @@ bool Settings::LoadFromFile(const std::string& path) {
         } else if (key == "graph") {
             this->graph_input = val;
         } else if (key == "ram") {
-            // reuse same parsing as CLI: accept B/K/M/G suffix
-            try {
-                double value = 0.0;
-                char unit = 'G';
-                size_t p = val.find_first_not_of("0123456789.");
-                if (p != std::string::npos) {
-                    value = stod(val.substr(0, p));
-                    unit = toupper(val[p]);
-                } else {
-                    value = stod(val);
-                }
-                switch (unit) {
-                    case 'B': this->ram = value / (1024.0 * 1024.0 * 1024.0); break;
-                    case 'K': this->ram = value / (1024.0 * 1024.0); break;
-                    case 'M': this->ram = value / 1024.0; break;
-                    case 'G': this->ram = value; break;
-                    default: throw runtime_error("Invalid RAM unit in settings file: " + val);
-                }
-            } catch (...) {
-                std::cerr << "Warning: could not parse RAM value '" << val << "' in settings file" << std::endl;
-            }
-        } else if (key == "threads") {
-            try { this->threads = stoul(val); } catch (...) { }
+            this->ram = value_parser::parse_memory_gb(key, val);
+        } else if (key == "threads" || key == "thread") {
+            this->threads = value_parser::parse_count(key, val, 1);
         } else if (key == "output-folder") { this->output_folder = val; }
         else if (key == "graph-folder") { this->graph_folder = val; }
         else if (key == "cycles-folder") { this->cycles_folder = val; }
         else if (key == "output-file") { this->output_file = val; }
-        else if (key == "cycle-max-length") { this->cycle_finder_settings.cycle_max_length = stoi(val); }
-        else if (key == "cycle-min-length") { this->cycle_finder_settings.cycle_min_length = stoi(val); }
-        else if (key == "threshold-multiplicity") { this->cycle_finder_settings.threshold_multiplicity = stoull(val); }
+        else if (key == "cycle-max-length") { this->cycle_finder_settings.cycle_max_length = value_parser::parse_length(key, val); }
+        else if (key == "cycle-min-length") { this->cycle_finder_settings.cycle_min_length = value_parser::parse_length(key, val); }
+        else if (key == "threshold-multiplicity") { this->cycle_finder_settings.threshold_multiplicity = value_parser::parse_count(key, val); }
         else if (key == "low-abundance") {
-            std::transform(val.begin(), val.end(), val.begin(), ::tolower);
-            this->cycle_finder_settings.low_abundance = (val == "true" || val == "1" || val == "yes");
+            this->cycle_finder_settings.low_abundance = value_parser::parse_bool(key, val);
         }
         else if (key == "autoclean") {
-            std::string v = val;
-            std::transform(v.begin(), v.end(), v.begin(), ::tolower);
-            this->autoclean = (v == "true" || v == "1" || v == "yes");
+            this->autoclean = value_parser::parse_bool(key, val);
         }
-        else if (key == "spacer-min-length") { this->dna_sequence_settings.spacer_min_length = stoi(val); }
-        else if (key == "spacer-max-length") { this->dna_sequence_settings.spacer_max_length = stoi(val); }
-        else if (key == "repeat-min-length") { this->dna_sequence_settings.repeat_min_length = stoi(val); }
-        else if (key == "repeat-max-length") { this->dna_sequence_settings.repeat_max_length = stoi(val); }
-        // unknown keys are ignored for forward-compatibility
+        else if (key == "spacer-min-length") { this->dna_sequence_settings.spacer_min_length = value_parser::parse_length(key, val); }
+        else if (key == "spacer-max-length") { this->dna_sequence_settings.spacer_max_length = value_parser::parse_length(key, val); }
+        else if (key == "repeat-min-length") { this->dna_sequence_settings.repeat_min_length = value_parser::parse_length(key, val); }
+        else if (key == "repeat-max-length") { this->dna_sequence_settings.repeat_max_length = value_parser::parse_length(key, val); }
+        else {
+            // Not an error, so that files written for a newer version still load.
+            std::cerr << "Warning: unknown key '" << key << "' in settings file " << path << std::endl;
+        }
     }
     file.close();
     return true;

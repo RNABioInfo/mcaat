@@ -1,22 +1,40 @@
 #include "mcaat/graph/sdbg_build.h"
+#include "mcaat/config/value_parser.h"
 #include <cstdio>
 #include <unistd.h>
 #include <fcntl.h>
+#include <getopt.h>
+
+namespace {
+
+/// Sends stderr to /dev/null and restores it, also when an exception is thrown.
+class StderrSilencer {
+public:
+    StderrSilencer() : saved_(dup(STDERR_FILENO)) {
+        const int devnull = open("/dev/null", O_WRONLY);
+        dup2(devnull, STDERR_FILENO);
+        close(devnull);
+    }
+    ~StderrSilencer() {
+        dup2(saved_, STDERR_FILENO);
+        close(saved_);
+    }
+    StderrSilencer(const StderrSilencer&) = delete;
+    StderrSilencer& operator=(const StderrSilencer&) = delete;
+
+private:
+    int saved_;
+};
+
+}  // namespace
 
 SDBGBuild::SDBGBuild(Settings settings) : settings(settings)
 {
-    // Suppress MEGAHIT's INFO/WARN messages to stderr during graph build
-    int saved_stderr = dup(STDERR_FILENO);
-    int devnull = open("/dev/null", O_WRONLY);
-    dup2(devnull, STDERR_FILENO);
-    close(devnull);
+    // Hide MEGAHIT's INFO/WARN messages during graph build
+    const StderrSilencer silencer;
 
     this->BuildLib();
     this->BuildSDBG();
-
-    // Restore stderr
-    dup2(saved_stderr, STDERR_FILENO);
-    close(saved_stderr);
 }
 
 SDBGBuild::~SDBGBuild()
@@ -152,6 +170,8 @@ bool SDBGBuild::BuildSDBGUtil(int argc, char **argv) {
   desc.AddOption("need_mercy", "", opt.need_mercy, "to add mercy edges.");
 
   try {
+    // MEGAHIT parses with getopt, which continues where the last call ended.
+    optind = 1;
     desc.Parse(argc, argv);
 
     if (opt.read_lib_file.empty()) {
@@ -166,13 +186,7 @@ bool SDBGBuild::BuildSDBGUtil(int argc, char **argv) {
       throw std::logic_error("Please specify the host memory!");
     }
   } catch (std::exception &e) {
-    std::cerr << e.what() << std::endl;
-    std::cerr
-        << "Usage: sdbg_builder read2sdbg --read_lib_file fastx_file -o out"
-        << std::endl;
-    std::cerr << "Options:" << std::endl;
-    std::cerr << desc << std::endl;
-    exit(1);
+    throw std::runtime_error(std::string("Could not start the graph construction: ") + e.what());
   }
 
   SeqPkgWithSolidMarker pkg;
@@ -196,35 +210,27 @@ bool SDBGBuild::BuildSDBGUtil(int argc, char **argv) {
   return 0;
 }
 
+std::vector<std::string> SDBGBuild::Read2SdbgArguments(const Settings& settings)
+{
+    return {
+        "read2sdbg",
+        // MEGAHIT expects bytes. The setting is in GB.
+        "--host_mem", std::to_string(value_parser::gb_to_bytes(settings.ram)),
+        "--read_lib_file", settings.graph_folder + "/outfile_prefix",
+        "-m", "1",
+        "-k", "23",
+        "--num_cpu_threads", std::to_string(settings.threads),
+        "--o", settings.graph_folder + "/graph"
+    };
+}
+
 // @brief Build the SDBG
 // @details This function builds the SDBG from the library file and the settings
 // provided by the user. It uses the read2sdbg tool from the Megahit library.
 // @param None
 void SDBGBuild::BuildSDBG()
 {
-    // these are the arguments passed - make them into a char array
-    // megahit_core read2sdbg --host_mem 128000000000 --read_lib_file outfile_prefix -m 1 -k 21 --num_cpu_threads 48
-    // convert double to string 
-
-    std::string host_mem = std::to_string(settings.ram);
-    std::string num_cpu_threads = std::to_string(settings.threads);
-    std::string read2sdbg = "read2sdbg";
-    std::string host_mem_flag = "--host_mem";
-    std::string read_lib_file_flag = "--read_lib_file";
-    std::string full_out = settings.graph_folder + "/outfile_prefix";
-    // convert string to char*  
-    // Create a vector to hold the arguments
-    std::vector<std::string> args = {
-        read2sdbg,
-        host_mem_flag,
-        host_mem,
-        read_lib_file_flag,
-        full_out,
-        "-m", "1",
-        "-k", "23",
-        "--num_cpu_threads", num_cpu_threads,
-        "--o", settings.graph_folder + "/graph"
-    };
+    std::vector<std::string> args = Read2SdbgArguments(settings);
 
     // Create a vector of char* to pass to the function
     std::vector<char*> argv;
@@ -232,8 +238,6 @@ void SDBGBuild::BuildSDBG()
         argv.push_back(&arg[0]);
     }
 
-    // Now argv can be used as a char* array
     this->BuildSDBGUtil(argv.size(), argv.data());
     std::cout << "\n-----------------------------------------\n" << std::endl;
-    return;
 }

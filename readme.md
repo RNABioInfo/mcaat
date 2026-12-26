@@ -41,6 +41,15 @@ Optional flags:
 ./install.sh --clean     # clean build artifacts
 ```
 
+### Build options
+
+| CMake option | Default | Effect |
+|---|---|---|
+| `MCAAT_BUILD_TESTS` | `OFF` | Build the unit tests |
+| `MCAAT_NATIVE` | `ON` | Tune for the CPU of the build machine. Use `OFF` for a binary that runs elsewhere |
+| `SANITIZER` | `OFF` | Address and undefined-behaviour checks |
+| `STATIC_BUILD` | `OFF` | Static executable |
+
 ### Docker
 
 > [!NOTE]
@@ -85,23 +94,29 @@ mcaat --graph <path> [options]
 | Flag | Default | Description |
 |---|---|---|
 | `--output-folder <path>` | `mcaat_run_YYYY-MM-DD_HH-MM-SS/` | Output directory |
-| `--ram <amount>` | 95% of system RAM | Memory cap. Units: `B`, `K`, `M`, `G` (e.g. `--ram 8G`) |
-| `--threads <num>` | CPU cores − 2 | Thread count |
-| `--cycle-max-length <int>` | `77` | Maximum cycle length to search |
-| `--cycle-min-length <int>` | `27` | Minimum cycle length to search |
+| `--ram <amount>` | 95% of system RAM | Memory limit for graph construction, at least `1G`. Units: `B`, `K`, `M`, `G` (e.g. `--ram 8G`) |
+| `--threads <num>`, `--thread <num>` | CPU threads − 2 | Thread count. It changes the speed, not the results |
+| `--cycle-max-length <int>` | `100` | Maximum cycle length to search |
+| `--cycle-min-length <int>` | `46` | Minimum cycle length to search |
 | `--threshold-multiplicity <int>` | `20` | Min edge multiplicity for cycle start nodes |
-| `--low-abundance <true\|false>` | `true` | Enable low-abundance mode |
-| `--autoclean <true\|false>` | `true` | Remove intermediate graph/cycle files after run. Set to `false` to keep them |
+| `--low-abundance <true\|false>` | `false` | Keep k-mers that were seen only once. Finds more spacers at very low coverage, but more false ones in reads with sequencing errors |
+| `--min-spacer-len <int>`, `--max-spacer-len <int>` | `23`, `50` | Spacer length range |
+| `--min-repeat-len <int>`, `--max-repeat-len <int>` | `23`, `55` | Repeat length range |
+| `--benchmark <file>` | — | File with expected sequences. The path is stored in `parameters.json`, but the comparison is not connected yet |
+| `--autoclean <true\|false>` | `true` | Remove the intermediate graph and cycle files that this run created. Files that existed before are kept. Set to `false` to keep everything |
 | `--settings <path>` | — | Key=value settings file (CLI flags override it) |
 | `--help`, `-h` | — | Show usage and exit |
+
+Unknown options and invalid values stop the program with exit code 1 before anything is written.
 
 ## Output
 
 ```
 <output-folder>/
 ├── CRISPR_Arrays_1.txt  # detected arrays (split into numbered files if large)
-├── graph/               # succinct de Bruijn graph files
-└── cycles/              # raw cycle data
+├── parameters.json      # settings of the run
+├── graph/               # succinct de Bruijn graph files (only with --autoclean false)
+└── cycles.txt           # raw cycles, one per line (only with --autoclean false)
 ```
 
 Each `CRISPR_Arrays_N.txt` file has a short header followed by one block per array:
@@ -130,14 +145,46 @@ input-files=/data/R1.fastq /data/R2.fastq
 ram=128G
 threads=26
 output-folder=results/run_1
-cycle-max-length=77
-cycle-min-length=27
+cycle-max-length=100
+cycle-min-length=46
 threshold-multiplicity=20
-low-abundance=true
+low-abundance=false
 autoclean=true
 ```
 
 `input-files` accepts one or two paths separated by spaces, commas, or semicolons.
+
+## Development
+
+```
+apps/mcaat/      program entry point
+include/mcaat/   headers, one folder per module
+src/             sources, same folders as include/mcaat
+unit_test/       tests, same folders as src
+skills/          development standards
+cmake/           build modules
+libs/            third-party code (submodules)
+```
+
+| Module | Content |
+|---|---|
+| `cli` | commands and option parsing |
+| `config` | settings and value parsing |
+| `pipeline` | steps of a run, created files |
+| `io` | reading FASTA/FASTQ |
+| `graph` | graph construction and sequence lookup |
+| `crispr_array` | cycle search, filters, array reconstruction, spacer order |
+| `cas` | Cas gene detection |
+| `protospacer_detection` | protospacer and phage sequences |
+| `diagnostics` | debugging and benchmark output |
+
+```bash
+cmake -S . -B build-test -DMCAAT_BUILD_TESTS=ON
+cmake --build build-test -j
+ctest --test-dir build-test --output-on-failure
+```
+
+Read [skills/README.md](skills/README.md) before you change code, and [unit_test/README.md](unit_test/README.md) for the tests.
 
 ## v2.0.0 (planned)
 - **CAS detection**: identify and annotate CAS genes flanking detected CRISPR arrays

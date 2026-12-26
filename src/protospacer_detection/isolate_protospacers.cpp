@@ -135,7 +135,11 @@ void IsolateProtospacers::DepthLimitedSearch(uint64_t currentNode, int depth, st
             std::vector<uint64_t> outgoings(outdegree);
             graph.OutgoingEdges(currentNode, outgoings.data());
             for (uint64_t neighbor : outgoings) {
-                if (visited.find(neighbor) == visited.end() && (cycleNodeSet.find(neighbor) != cycleNodeSet.end() || outNodes.find(neighbor) != outNodes.end()) && cycleNodes.find(neighbor) == cycleNodes.end()) {
+                // Walk inside this spacer or leave it through an exit node. The first node of a
+                // spacer is a key of cycleNodes; only the keys of other spacers are off limits.
+                const bool inOwnSpacer = cycleNodeSet.count(neighbor) > 0;
+                const bool isExit = outNodes.count(neighbor) > 0 && cycleNodes.count(neighbor) == 0;
+                if (visited.count(neighbor) == 0 && (inOwnSpacer || isExit)) {
                     DepthLimitedSearch(neighbor, depth + 1, path, visited, outNodes, cycleNodeSet, maxDepth, minDepth, successfulPaths);
                 }
             }

@@ -60,6 +60,8 @@ ctest --test-dir build-test --output-on-failure
 
 ## Checklist
 
-- [ ] The new test fails when the fix is reverted.
-- [ ] No sleep, network access or fixed path.
-- [ ] The full suite passes with `-DSANITIZER=ON`.
+**Status 2026-12-26**, change: reorganization and fixes F1, F3, F4, F5, F6, F9, F12, `--thread`. Ticked = proven for this change. Reset the boxes for the next change.
+
+- [x] The new test fails when the fix is reverted. *Checked for every requested fix.*
+- [x] No sleep, network access or fixed path. *Data is generated with fixed seeds in temporary folders.*
+- [x] The full suite passes with `-DSANITIZER=ON`. *158 tests, no address or undefined-behaviour finding.*

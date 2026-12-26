@@ -45,6 +45,8 @@ description: Use when adding or changing an option, a subcommand, help text, a s
 
 ## Checklist
 
-- [ ] The option is in `--help`, `readme.md` and `docs/index.html`.
-- [ ] Valid, invalid and missing values are tested.
-- [ ] The value is recorded in `parameters.json`.
+**Status 2026-12-26**, change: reorganization and fixes F1, F3, F4, F5, F6, F9, F12, `--thread`. Ticked = proven for this change. Reset the boxes for the next change.
+
+- [x] The option is in `--help`, `readme.md` and `docs/index.html`. *Checked for every option except `--help` itself, which the website does not list.*
+- [ ] Valid, invalid and missing values are tested. *Valid values for every option; invalid and missing values for `--threads`, `--ram` and unknown options. Open: invalid values for the other options.*
+- [x] The value is recorded in `parameters.json`. *`FindArraysCommand.RecordsEverySetting`. Open point outside this item: `--benchmark` is recorded but not used.*

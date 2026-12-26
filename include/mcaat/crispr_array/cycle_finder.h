@@ -34,6 +34,20 @@ struct SmallNodeSet {
     const uint64_t* end()   const { return nodes + count; }
 };
 
+/**
+ * @brief Finds the cycles that CRISPR arrays form in the graph.
+ *
+ * Contract: the same graph and settings give the same cycles for every thread count.
+ * The constructor runs the search, fills `results` and writes `cycles.txt` to the output
+ * folder. It invalidates nodes of the graph, so load the graph again for a second search.
+ *
+ * Limits:
+ * - Only cycles of cycle_min_length to cycle_max_length nodes are found.
+ * - Start nodes need an edge multiplicity of at least threshold_multiplicity.
+ * - A start node with 500 cycles (cluster_bounds) loses all of them, so large arrays can be missed.
+ *
+ * @throws std::runtime_error if settings.sdbg is not set or cycles.txt cannot be written.
+ */
 class CycleFinder {
     private:
         // Use Settings to configure CycleFinder globally
@@ -42,13 +56,24 @@ class CycleFinder {
         // Use SDBG pointer from settings everywhere instead of storing a separate reference
         //SDBG& sdbg;
         uint16_t cluster_bounds;
-        // visited bitset stored as 64-bit words (1 bit per node). Use atomic builtins on the words to avoid non-copyable std::atomic in vectors.
+        // Work space of BidirectionalBFS: 1 bit per node and thread. Freed before cycle enumeration.
         vector<vector<uint64_t>> per_thread_visited;
-        vector<bool> look_up_table;
-
-        // thread count obtained from settings
-
         std::vector<std::vector<uint32_t>> per_thread_dirty;
+
+        // Nodes of cycles already found in the current bucket: 1 bit per node, shared.
+        // Written only between parallel sections.
+        vector<uint64_t> visited;
+        bool IsVisited(uint64_t node) const { return (visited[node >> 6] >> (node & 63)) & 1ULL; }
+
+        /// Result of one search and the nodes it depends on.
+        struct CycleSearch {
+            vector<vector<uint64_t>> cycles;
+            phmap::flat_hash_map<uint64_t, int> touched;
+            bool DependsOn(const phmap::flat_hash_set<uint64_t>& nodes) const;
+        };
+        CycleSearch SearchCycles(uint64_t start_node);
+        size_t FindCyclesInBucket(const vector<uint64_t>& start_nodes);
+        void MarkVisited(const vector<vector<uint64_t>>& cycles, phmap::flat_hash_set<uint64_t>& newly_visited);
         //#### HELPER FUNCTIONS FOR CYCLE ENUMERATION ####
         bool _IncomingNotEqualToCurrentNode(uint64_t node, size_t edge_indegree);
         bool _BackgroundCheck(uint64_t original_node, size_t repeat_multiplicity, uint64_t current_node);
@@ -80,11 +105,10 @@ class CycleFinder {
         //#### DLS ####
         //#### CYCLE ENUMERATION ####
         vector<vector<uint64_t>> FindCycle(uint64_t start_node, vector<uint64_t>& path, phmap::flat_hash_map<uint64_t,int>& lock, vector<SmallNodeSet>& stack, vector<int>& backtrack_lengths);
-        vector<vector<uint64_t>> FindCycleUtil(uint64_t startnode);
         //#### CYCLE ENUMERATION ####
         // 1. Call ChunkStartNodes to chunk the start nodes based on their multiplicity for parallel processing
-        // 1.1 ChunkStartNodes will call DepthLevelSearch to determine if there is a cycle in a certain depth
-        // 2. Call FindCycleUtil to find the cycles in the graph
+        // 1.1 ChunkStartNodes will call BidirectionalBFS to determine if there is a cycle in a certain depth
+        // 2. Call FindCyclesInBucket to find the cycles in the graph
         // 3. Write cycle labels to output_folder/cycles.txt
         // 4. Return the number of cycles found
         int FindApproximateCRISPRArrays();

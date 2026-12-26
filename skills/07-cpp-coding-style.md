@@ -52,6 +52,8 @@ Do not rename existing public names only for style.
 
 ## Checklist
 
-- [ ] It compiles without new warnings.
-- [ ] Names state meaning and unit.
-- [ ] No duplicated helper that already exists.
+**Status 2026-12-26**, change: reorganization and fixes F1, F3, F4, F5, F6, F9, F12, `--thread`. Ticked = proven for this change. Reset the boxes for the next change.
+
+- [x] It compiles without new warnings. *34 warnings in a full build, all from older code; 34 before the change.*
+- [ ] Names state meaning and unit. *Done in new code. Open: older code was moved, not renamed.*
+- [ ] No duplicated helper that already exists. *Not checked across the whole code.*

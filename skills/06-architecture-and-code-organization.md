@@ -66,6 +66,8 @@ Existing code above a target is not a blocker. Changed code must not make it wor
 
 ## Checklist
 
-- [ ] The file is in the module that matches its concept.
-- [ ] It is listed in `src/CMakeLists.txt` and has a test file.
-- [ ] A move or rename updated includes, CMake, docs and scripts.
+**Status 2026-12-26**, change: reorganization and fixes F1, F3, F4, F5, F6, F9, F12, `--thread`. Ticked = proven for this change. Reset the boxes for the next change.
+
+- [x] The file is in the module that matches its concept. *One folder per concept.*
+- [x] It is listed in `src/CMakeLists.txt` and has a test file. *Every `.cpp` in `src/` has a test file.*
+- [x] A move or rename updated includes, CMake, docs and scripts. *The build passes and links in the md files were checked.*

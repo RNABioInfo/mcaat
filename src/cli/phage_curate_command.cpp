@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "mcaat/config/value_parser.h"
 #include "mcaat/graph/array_to_nodes.h"
 #include "mcaat/protospacer_detection/isolate_protospacers.h"
 #include "mcaat/protospacer_detection/phage_curator.h"
@@ -31,7 +32,7 @@ int run_phage_curate(int argc, char** argv) {
         } else if ((arg == "--output" || arg == "--output-folder") && i + 1 < argc) {
             output_dir = argv[++i];
         } else if (arg == "--beam-width" && i + 1 < argc) {
-            beam_width = std::stoi(argv[++i]);
+            beam_width = static_cast<int>(value_parser::parse_count(arg, argv[i + 1], 1)), ++i;
         } else if (arg == "--help" || arg == "-h") {
             std::cout <<
                 "\nUsage: mcaat phage-curate --arrays <dir> --graph <path> [options]\n\n"

@@ -29,6 +29,8 @@ description: Use before a release or when a change affects scientific results.
 
 ## Checklist
 
-- [ ] The reference report was regenerated with this version.
-- [ ] Changes in results are explained in the release notes.
-- [ ] Users are told if older results should be recomputed.
+**Status 2026-12-26**, change: reorganization and fixes F1, F3, F4, F5, F6, F9, F12, `--thread`. Ticked = proven for this change. Reset the boxes for the next change.
+
+- [ ] The reference report was regenerated with this version. *Open: there is no reference report yet.*
+- [x] Changes in results are explained in the release notes. *In `CHANGELOG.md`.*
+- [x] Users are told if older results should be recomputed. *In `CHANGELOG.md`.*

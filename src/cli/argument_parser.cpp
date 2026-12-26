@@ -1,307 +1,220 @@
 #include "mcaat/cli/argument_parser.h"
 
 #include <algorithm>
-#include <cctype>
+#include <functional>
 #include <iomanip>
 #include <iostream>
+#include <numeric>
 #include <set>
 #include <sstream>
 #include <stdexcept>
-#include <string>
-#include <thread>
 #include <vector>
 
 #include "mcaat/config/system_info.h"
+#include "mcaat/config/value_parser.h"
 
-Settings parse_arguments(int argc, char* argv[]) {
-    vector<string> input_files_default;
-    Settings settings;
+namespace {
 
-    // Get timestamp for fallback folder naming
-    string timestamp = settings.get_timestamp();
+using value_parser::parse_bool;
+using value_parser::parse_count;
+using value_parser::parse_length;
+using value_parser::parse_memory_gb;
 
-    // Pre-scan for --settings so file values can be used as defaults and CLI overrides them
-    for (int j = 1; j < argc; ++j) {
-        if (string(argv[j]) == "--settings" && j + 1 < argc) {
-            string settings_file = argv[j + 1];
-            if (!settings.LoadFromFile(settings_file))
-                throw runtime_error("Error: could not load settings from " + settings_file);
-            break;
+struct Option {
+    std::vector<std::string> names;  // the first one is shown in the help
+    std::string value_name;
+    std::string description;
+    std::function<void(Settings&, const std::string& name, const std::string& value)> apply;
+};
+
+std::string on_off(bool value) { return value ? "true" : "false"; }
+
+/// All options that take exactly one value.
+const std::vector<Option>& value_options() {
+    static const std::vector<Option> options = [] {
+        const Settings defaults;
+        const auto& cycle = defaults.cycle_finder_settings;
+        const auto& dna = defaults.dna_sequence_settings;
+        auto shown = [](const std::string& text, const auto& value) {
+            std::ostringstream out;
+            out << text << "  [default: " << value << "]";
+            return out.str();
+        };
+        using S = Settings;
+        using Str = const std::string&;
+        return std::vector<Option>{
+            {{"--graph"}, "<path>", "Pre-built SDBG graph folder (skips construction)",
+             [](S& s, Str, Str v) { s.graph_input = v; }},
+            {{"--output-folder", "--output_folder"}, "<path>", shown("Output directory", "mcaat_run_TIMESTAMP"),
+             [](S& s, Str, Str v) { s.output_folder = v; }},
+            {{"--ram"}, "<amount>", shown("Memory limit, at least 1G: B/K/M/G suffix", "95% system"),
+             [](S& s, Str n, Str v) { s.ram = parse_memory_gb(n, v); }},
+            {{"--threads", "--thread"}, "<num>", shown("Thread count; changes speed, not results", "CPU threads - 2"),
+             [](S& s, Str n, Str v) { s.threads = parse_count(n, v, 1); }},
+            {{"--cycle-max-length"}, "<int>", shown("Maximum cycle length", cycle.cycle_max_length),
+             [](S& s, Str n, Str v) { s.cycle_finder_settings.cycle_max_length = parse_length(n, v); }},
+            {{"--cycle-min-length"}, "<int>", shown("Minimum cycle length", cycle.cycle_min_length),
+             [](S& s, Str n, Str v) { s.cycle_finder_settings.cycle_min_length = parse_length(n, v); }},
+            {{"--threshold-multiplicity"}, "<int>", shown("Edge multiplicity cutoff", cycle.threshold_multiplicity),
+             [](S& s, Str n, Str v) { s.cycle_finder_settings.threshold_multiplicity = parse_count(n, v); }},
+            {{"--low-abundance"}, "<true|false>", shown("Keep edges seen only once", on_off(cycle.low_abundance)),
+             [](S& s, Str n, Str v) { s.cycle_finder_settings.low_abundance = parse_bool(n, v); }},
+            {{"--autoclean"}, "<true|false>", shown("Remove intermediate files after run", on_off(defaults.autoclean)),
+             [](S& s, Str n, Str v) { s.autoclean = parse_bool(n, v); }},
+            {{"--min-spacer-len"}, "<int>", shown("Minimum spacer length", dna.spacer_min_length),
+             [](S& s, Str n, Str v) { s.dna_sequence_settings.spacer_min_length = parse_length(n, v); }},
+            {{"--max-spacer-len"}, "<int>", shown("Maximum spacer length", dna.spacer_max_length),
+             [](S& s, Str n, Str v) { s.dna_sequence_settings.spacer_max_length = parse_length(n, v); }},
+            {{"--min-repeat-len"}, "<int>", shown("Minimum repeat length", dna.repeat_min_length),
+             [](S& s, Str n, Str v) { s.dna_sequence_settings.repeat_min_length = parse_length(n, v); }},
+            {{"--max-repeat-len"}, "<int>", shown("Maximum repeat length", dna.repeat_max_length),
+             [](S& s, Str n, Str v) { s.dna_sequence_settings.repeat_max_length = parse_length(n, v); }},
+            {{"--benchmark"}, "<file>", "Expected sequences (stored, not used yet)",
+             [](S& s, Str, Str v) { s.benchmark_file = v; }},
+            // Loaded before all other options, see parse_arguments().
+            {{"--settings"}, "<path>", "Key=value settings file (CLI overrides)", [](S&, Str, Str) {}},
+        };
+    }();
+    return options;
+}
+
+bool is_input_option(const std::string& argument) {
+    return argument == "--input-files" || argument == "--input_files" || argument == "-i";
+}
+
+bool is_help_option(const std::string& argument) { return argument == "--help" || argument == "-h"; }
+
+const Option* find_option(const std::string& name) {
+    for (const auto& option : value_options())
+        if (std::find(option.names.begin(), option.names.end(), name) != option.names.end()) return &option;
+    return nullptr;
+}
+
+size_t edit_distance(const std::string& a, const std::string& b) {
+    std::vector<size_t> row(b.size() + 1);
+    std::iota(row.begin(), row.end(), size_t{0});
+    for (size_t i = 1; i <= a.size(); ++i) {
+        size_t diagonal = row[0];
+        row[0] = i;
+        for (size_t j = 1; j <= b.size(); ++j) {
+            const size_t substitution = diagonal + (a[i - 1] == b[j - 1] ? 0 : 1);
+            diagonal = row[j];
+            row[j] = std::min({row[j] + 1, row[j - 1] + 1, substitution});
         }
     }
+    return row[b.size()];
+}
 
-     bool output_folder_provided = false;
- bool required_files_provided = false;
-     bool input_files_from_settings = false;
-    for (int i = 1; i < argc; ++i) {
-        string arg = argv[i];
+[[noreturn]] void reject_unknown(const std::string& argument) {
+    std::vector<std::string> names = {"--input-files", "--help"};
+    for (const auto& option : value_options()) names.push_back(option.names.front());
+    const auto closest = std::min_element(names.begin(), names.end(), [&](const auto& a, const auto& b) {
+        return edit_distance(argument, a) < edit_distance(argument, b);
+    });
+    std::string message = "Unknown argument: " + argument;
+    if (edit_distance(argument, *closest) <= 3) message += " (did you mean " + *closest + "?)";
+    throw std::runtime_error(message + ". See mcaat --help");
+}
 
-        if (arg == "--help" || arg == "-h") {
-            cout << "\nMCAAT — Metagenomic CRISPR Array Analysis\n\n"
-                 << "Usage:\n"
-                 << "  mcaat --input-files <file1> [file2] [options]\n"
-                 << "  mcaat --graph <path> [options]\n"
-                 << "\nInput (one required):\n"
-                 << "  --input-files <file1> [file2]   One or two FASTA/FASTQ files (plain or gzipped)\n"
-                 << "  --graph <path>                  Pre-built SDBG graph folder (skips construction)\n"
-                 << "\nOptions:\n"
-                 << "  --output-folder <path>          Output directory  [default: mcaat_run_TIMESTAMP]\n"
-                 << "  --ram <amount>                  Memory cap: B/K/M/G suffix  [default: 95% system]\n"
-                 << "  --threads <num>                 Thread count  [default: CPU cores - 2]\n"
-                 << "  --cycle-max-length <int>        Maximum cycle length  [default: 77]\n"
-                 << "  --cycle-min-length <int>        Minimum cycle length  [default: 27]\n"
-                 << "  --threshold-multiplicity <int>  Edge multiplicity cutoff  [default: 20]\n"
-                 << "  --low-abundance <true|false>    Low-abundance mode  [default: true]\n"
-                 << "  --autoclean <true|false>         Remove intermediate files after run  [default: true]\n"
-                 << "  --min-spacer-len <int>           Minimum spacer length  [default: 23]\n"
-                 << "  --max-spacer-len <int>           Maximum spacer length  [default: 50]\n"
-                 << "  --min-repeat-len <int>           Minimum repeat length  [default: 23]\n"
-                 << "  --max-repeat-len <int>           Maximum repeat length  [default: 55]\n"
-                 << "  --benchmark <file>              Expected sequences for evaluation\n"
-                 << "  --settings <path>               Key=value settings file (CLI overrides)\n"
-                 << "  --help, -h                      Show this message\n\n";
-            exit(0);
-        }
-       
-        if (arg == "--input-files" || arg == "--input_files" || arg == "-i") {
-            while (++i < argc && argv[i][0] != '-') {
-                input_files_default.push_back(argv[i]);
-                
-            }
-            --i;
-            required_files_provided = true;
-        } else if (arg == "--graph") {
-            if (++i < argc) {
-                settings.graph_input = argv[i];
-                // Accept a directory (auto-appends /graph in step_load_graph)
-                // or a file prefix — validate by checking the .sdbg_info file exists
-                std::string prefix = fs::is_directory(settings.graph_input)
-                    ? settings.graph_input + "/graph"
-                    : settings.graph_input;
-                if (!fs::exists(prefix + ".sdbg_info")) {
-                    throw runtime_error("Error: No SDBG graph found at: " + settings.graph_input +
-                        "\n  Expected file: " + prefix + ".sdbg_info");
-                }
-                required_files_provided = true;
-            } else {
-                throw runtime_error("Error: Missing value for --graph");
-            }
-        } else if (arg == "--benchmark") {
-            if (++i < argc) {
-                settings.benchmark_file = argv[i];
-            } else {
-                throw runtime_error("Error: Missing value for --benchmark");
-            }
-        } else if (arg == "--ram") {
-            if (++i < argc) {
-                string ram_input = argv[i];
-                try {
-                    double value = 0.0;
-                    char unit = 'G';
-                    size_t pos = ram_input.find_first_not_of("0123456789.");
-                    if (pos != string::npos) {
-                        value = stod(ram_input.substr(0, pos));
-                        unit = toupper(ram_input[pos]);
-                    } else {
-                        value = stod(ram_input);
-                    }
+/// Value that follows argv[i]. Moves i to the value.
+std::string next_value(int argc, const char* const argv[], int& i) {
+    const std::string name = argv[i];
+    if (i + 1 >= argc || std::string(argv[i + 1]).rfind("--", 0) == 0)
+        throw std::runtime_error("Missing value for " + name);
+    return argv[++i];
+}
 
-                    switch (unit) {
-                        case 'B': settings.ram = value / (1024.0 * 1024.0 * 1024.0); break;
-                        case 'K': settings.ram = value / (1024.0 * 1024.0); break;
-                        case 'M': settings.ram = value / 1024.0; break;
-                        case 'G': settings.ram = value; break;
-                        default:
-                            throw runtime_error("Error: Invalid RAM unit. Use B, K, M, or G.");
-                    }
+void apply_defaults(Settings& settings) {
+    if (settings.output_folder.empty()) settings.output_folder = "mcaat_run_" + settings.get_timestamp();
+    const fs::path output(settings.output_folder);
+    if (settings.graph_folder.empty()) settings.graph_folder = (output / "graph").string();
+    if (settings.cycles_folder.empty()) settings.cycles_folder = (output / "cycles").string();
+    if (settings.output_file.empty()) settings.output_file = (output / "CRISPR_Arrays.txt").string();
 
-                    double total_ram = get_total_system_ram();
-                    if (settings.ram < 1.0) {
-                        throw runtime_error("Error: RAM value " + to_string(settings.ram) +
-                                            " GB is too low (must be at least 1 GB)");
-                    }
-                    if (settings.ram > total_ram) {
-                        throw runtime_error("Error: RAM value " + to_string(settings.ram) +
-                                            " GB exceeds system total of " + to_string(total_ram) + " GB");
-                    }
-                } catch (const invalid_argument&) {
-                    throw runtime_error("Error: Invalid RAM value provided: " + ram_input);
-                }
-            } else {
-                throw runtime_error("Error: Missing value for --ram");
-            }
-        } else if (arg == "--threads") {
-            if (++i < argc) {
-                try {
-                    settings.threads = stoul(argv[i]);
-                } catch (...) {
-                    throw runtime_error("Error: Invalid value for --threads: " + string(argv[i]));
-                }
-            } else {
-                throw runtime_error("Error: Missing value for --threads");
-            }
-        } else if (arg == "--output-folder" || arg == "--output_folder") {
-            if (++i < argc) {
-                settings.output_folder = string(argv[i]);
-                output_folder_provided = true;
-            } else {
-                throw runtime_error("Error: Missing value for --output-folder");
-            }
-        }
-        else if (arg == "--cycle-max-length") {
-            if (++i < argc) {
-                try {
-                    settings.cycle_finder_settings.cycle_max_length = stoi(argv[i]);
-                } catch (...) {
-                    throw runtime_error("Error: Invalid value for --cycle-max-length: " + string(argv[i]));
-                }
-            } else {
-                throw runtime_error("Error: Missing value for --cycle-max-length");
-            }
-        } else if (arg == "--cycle-min-length") {
-            if (++i < argc) {
-                try {
-                    settings.cycle_finder_settings.cycle_min_length = stoi(argv[i]);
-                } catch (...) {
-                    throw runtime_error("Error: Invalid value for --cycle-min-length: " + string(argv[i]));
-                }
-            } else {
-                throw runtime_error("Error: Missing value for --cycle-min-length");
-            }
-        } else if (arg == "--threshold-multiplicity") {
-            if (++i < argc) {
-                try {
-                    settings.cycle_finder_settings.threshold_multiplicity = stoull(argv[i]);
-                } catch (...) {
-                    throw runtime_error("Error: Invalid value for --threshold-multiplicity: " + string(argv[i]));
-                }
-            } else {
-                throw runtime_error("Error: Missing value for --threshold-multiplicity");
-            }
-        } else if (arg == "--low-abundance") {
-            if (++i < argc) {
-                string value = argv[i];
-                std::transform(value.begin(), value.end(), value.begin(), ::tolower);
-                settings.cycle_finder_settings.low_abundance = (value == "1" || value == "true" || value == "yes");
-            } else {
-                throw runtime_error("Error: Missing value for --low-abundance");
-            }
-        } else if (arg == "--autoclean") {
-            if (++i < argc) {
-                string value = argv[i];
-                std::transform(value.begin(), value.end(), value.begin(), ::tolower);
-                settings.autoclean = (value == "1" || value == "true" || value == "yes");
-            } else {
-                throw runtime_error("Error: Missing value for --autoclean");
-            }
-        } else if (arg == "--min-spacer-len") {
-            if (++i < argc) {
-                try { settings.dna_sequence_settings.spacer_min_length = stoi(argv[i]); }
-                catch (...) { throw runtime_error("Error: Invalid value for --min-spacer-len: " + string(argv[i])); }
-            } else { throw runtime_error("Error: Missing value for --min-spacer-len"); }
-        } else if (arg == "--max-spacer-len") {
-            if (++i < argc) {
-                try { settings.dna_sequence_settings.spacer_max_length = stoi(argv[i]); }
-                catch (...) { throw runtime_error("Error: Invalid value for --max-spacer-len: " + string(argv[i])); }
-            } else { throw runtime_error("Error: Missing value for --max-spacer-len"); }
-        } else if (arg == "--min-repeat-len") {
-            if (++i < argc) {
-                try { settings.dna_sequence_settings.repeat_min_length = stoi(argv[i]); }
-                catch (...) { throw runtime_error("Error: Invalid value for --min-repeat-len: " + string(argv[i])); }
-            } else { throw runtime_error("Error: Missing value for --min-repeat-len"); }
-        } else if (arg == "--max-repeat-len") {
-            if (++i < argc) {
-                try { settings.dna_sequence_settings.repeat_max_length = stoi(argv[i]); }
-                catch (...) { throw runtime_error("Error: Invalid value for --max-repeat-len: " + string(argv[i])); }
-            } else { throw runtime_error("Error: Missing value for --max-repeat-len"); }
-        }
-    }
-    // If settings file provided input_files, allow it as equivalent to CLI --input-files
-    if (input_files_default.empty() && !settings.input_files.empty()) {
-        std::istringstream iss(settings.input_files);
-        string token;
-        while (iss >> token) {
-            input_files_default.push_back(token);
-        }
-        required_files_provided = true;
-        input_files_from_settings = true;
-    }
-
-    if (!required_files_provided && input_files_default.empty() && settings.input_files.empty() && settings.graph_input.empty()) {
-        throw runtime_error("Error: No input provided. Use --input-files <file1> [file2] or --graph <path>");
-    }
-    // Set default output folder if not provided (only if not set by settings file)
-    if (!output_folder_provided && settings.output_folder.empty()) {
-        settings.output_folder = "mcaat_run_" + timestamp;
-    }
-
-    // Set subfolders and output file (but allow them to be set in settings file)
-    if (settings.graph_folder.empty())
-        settings.graph_folder = (fs::path(settings.output_folder) / "graph").string();
-    if (settings.cycles_folder.empty())
-        settings.cycles_folder = (fs::path(settings.output_folder) / "cycles").string();
-    if (settings.output_file.empty())
-        settings.output_file = (fs::path(settings.output_folder) / "CRISPR_Arrays.txt").string();
-
-    // Apply defaults before printing
     if (settings.threads == 0) {
-        size_t hc = thread::hardware_concurrency();
-        settings.threads = (hc > 2) ? hc - 2 : 1;
+        const size_t available = settings.max_threads();
+        settings.threads = available > 2 ? available - 2 : 1;
     }
     if (settings.ram == 0.0) {
         settings.ram = get_total_system_ram() * 0.95;
         if (settings.ram < 1.0) {
-            cerr << "Warning: could not read system RAM, defaulting to 4G" << endl;
+            std::cerr << "Warning: could not read system RAM, defaulting to 4G" << std::endl;
             settings.ram = 4.0;
         }
     }
+}
 
-    // Print settings summary
-    cout << "  ▸ Output      " << settings.output_folder << "\n";
-    if (!settings.graph_input.empty())
-        cout << "  ▸ Graph       " << settings.graph_input << "  (pre-built)\n";
-    else
-        cout << "  ▸ Input       " << settings.input_files << "\n";
-    cout << fixed << setprecision(1)
-         << "  ▸ RAM         " << settings.ram << " GB"
-         << "    Threads  " << settings.threads << "\n"
-         << "  ▸ Cycles      len " << settings.cycle_finder_settings.cycle_min_length
-         << "–" << settings.cycle_finder_settings.cycle_max_length
-         << "   threshold ×" << settings.cycle_finder_settings.threshold_multiplicity
-         << "   low-abundance " << (settings.cycle_finder_settings.low_abundance ? "on" : "off") << "\n\n";
+void warn_unusual_extensions(const std::vector<std::string>& files) {
+    static const std::set<std::string> known = {".fa", ".fasta", ".fq", ".fastq", ".gz"};
+    for (const auto& file : files)
+        if (known.count(fs::path(file).extension().string()) == 0)
+            std::cerr << "Warning: " << file
+                      << " has an unexpected extension, expected FASTA/FASTQ (.fa/.fasta/.fq/.fastq/.gz)\n";
+}
 
-    // Validate input files before creating any directories (skipped when --graph is used)
-    if (settings.graph_input.empty()) {
-        if (input_files_default.size() < 1 || input_files_default.size() > 2) {
-            throw runtime_error("Error: You must provide one or two input files.");
+std::string help_line(const std::string& usage, const std::string& description) {
+    std::ostringstream out;
+    out << "  " << std::left << std::setw(33) << usage << " " << description << "\n";
+    return out.str();
+}
+
+}  // namespace
+
+std::string help_text() {
+    std::string text =
+        "Usage:\n"
+        "  mcaat --input-files <file1> [file2] [options]\n"
+        "  mcaat --graph <path> [options]\n"
+        "  mcaat detect-cas-genes --help\n"
+        "  mcaat phage-curate --help\n"
+        "\nInput (one required):\n" +
+        help_line("--input-files <file1> [file2]", "One or two FASTA/FASTQ files (plain or gzipped)");
+    for (const auto& option : value_options()) {
+        text += help_line(option.names.front() + " " + option.value_name, option.description);
+        if (option.names.front() == "--graph") text += "\nOptions:\n";
+    }
+    return text + help_line("--help, -h", "Show this message") + "\n";
+}
+
+ParsedArguments parse_arguments(int argc, const char* const argv[]) {
+    ParsedArguments result;
+    Settings& settings = result.settings;
+
+    // The settings file comes first, so that every command-line option can override it.
+    for (int i = 1; i < argc; ++i) {
+        if (is_help_option(argv[i])) {
+            result.show_help = true;
+            return result;
         }
-
-        static const set<string> valid_exts = {".fa", ".fasta", ".fq", ".fastq", ".gz"};
-        for (const auto& file : input_files_default) {
-            if (!fs::exists(file)) {
-                throw runtime_error("Error: Input file " + file + " does not exist.");
-            }
-            fs::path p(file);
-            if (valid_exts.find(p.extension().string()) == valid_exts.end()) {
-                cerr << "Warning: " << file << " has an unexpected extension, expected FASTA/FASTQ (.fa/.fasta/.fq/.fastq/.gz)" << endl;
-            }
-            if (required_files_provided && !input_files_from_settings) {
-                if (!settings.input_files.empty()) settings.input_files += " ";
-                settings.input_files += file;
-            }
+        if (std::string(argv[i]) == "--settings") {
+            const std::string path = next_value(argc, argv, i);
+            if (!settings.LoadFromFile(path)) throw std::runtime_error("Could not load settings from " + path);
         }
-    } else {
-        // graph_input already shown in settings summary above
     }
 
-    // Create directories (after input validation)
-    try {
-        fs::create_directories(settings.output_folder);
-        fs::create_directories(settings.graph_folder);
-        fs::create_directories(settings.cycles_folder);
-    } catch (const fs::filesystem_error& e) {
-        throw runtime_error("Error: Could not create directories: " + string(e.what()));
+    std::vector<std::string> input_files;
+    for (int i = 1; i < argc; ++i) {
+        const std::string argument = argv[i];
+        if (is_input_option(argument)) {
+            const size_t before = input_files.size();
+            while (i + 1 < argc && argv[i + 1][0] != '-') input_files.push_back(argv[++i]);
+            if (input_files.size() == before) throw std::runtime_error("Missing value for " + argument);
+        } else if (const Option* option = find_option(argument)) {
+            option->apply(settings, argument, next_value(argc, argv, i));
+        } else {
+            reject_unknown(argument);
+        }
     }
 
-    return settings;
+    if (!input_files.empty()) {
+        warn_unusual_extensions(input_files);
+        settings.input_files = std::accumulate(
+            std::next(input_files.begin()), input_files.end(), input_files.front(),
+            [](const std::string& list, const std::string& file) { return list + " " + file; });
+    }
+    if (settings.input_files.empty() && settings.graph_input.empty())
+        throw std::runtime_error("No input provided. Use --input-files <file1> [file2] or --graph <path>");
+
+    apply_defaults(settings);
+    return result;
 }

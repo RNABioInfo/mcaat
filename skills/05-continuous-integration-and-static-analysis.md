@@ -36,5 +36,7 @@ description: Use when changing CI, compiler warnings, sanitizers, formatting or 
 
 ## Checklist
 
-- [ ] All checks pass locally before pushing.
-- [ ] A suppression has a comment with the reason.
+**Status 2026-12-26**, change: reorganization and fixes F1, F3, F4, F5, F6, F9, F12, `--thread`. Ticked = proven for this change. Reset the boxes for the next change.
+
+- [ ] All checks pass locally before pushing. *Build and tests pass. Open: clang-tidy was not run and there is no Linux CI workflow.*
+- [ ] A suppression has a comment with the reason. *Not applicable yet: no suppressions were added or reviewed.*

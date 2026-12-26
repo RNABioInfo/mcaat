@@ -5,7 +5,10 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <stdexcept>
 #include <string>
+
+#include <omp.h>
 
 #include "mcaat/cli/argument_parser.h"
 #include "mcaat/pipeline/pipeline.h"
@@ -13,11 +16,19 @@
 
 namespace {
 
-bool check_for_error(Settings& settings) {
-    string erroneous_message = settings.print_settings();
-    if (erroneous_message.empty()) return false;
-    cout << "  Errors found in: " << erroneous_message << "\n";
-    return true;
+void print_summary(const Settings& settings) {
+    cout << "  ▸ Output      " << settings.output_folder << "\n";
+    if (!settings.graph_input.empty())
+        cout << "  ▸ Graph       " << settings.graph_input << "  (pre-built)\n";
+    else
+        cout << "  ▸ Input       " << settings.input_files << "\n";
+    cout << fixed << setprecision(1)
+         << "  ▸ RAM         " << settings.ram << " GB"
+         << "    Threads  " << settings.threads << "\n"
+         << "  ▸ Cycles      len " << settings.cycle_finder_settings.cycle_min_length
+         << "–" << settings.cycle_finder_settings.cycle_max_length
+         << "   threshold ×" << settings.cycle_finder_settings.threshold_multiplicity
+         << "   low-abundance " << (settings.cycle_finder_settings.low_abundance ? "on" : "off") << "\n\n";
 }
 
 }  // namespace
@@ -39,6 +50,7 @@ void write_parameters_file(const Settings& settings) {
        << "  \"output_folder\": "       << jstr(settings.output_folder) << ",\n"
        << "  \"graph_folder\": "        << jstr(settings.graph_folder)  << ",\n"
        << "  \"cycles_folder\": "       << jstr(settings.cycles_folder) << ",\n"
+       << "  \"benchmark_file\": "      << jstr(settings.benchmark_file) << ",\n"
        << "  \"output_file\": "         << jstr(settings.output_file)   << ",\n"
        << "  \"ram_gb\": "              << std::fixed << std::setprecision(2) << settings.ram << ",\n"
        << "  \"threads\": "             << settings.threads << ",\n"
@@ -61,19 +73,23 @@ void write_parameters_file(const Settings& settings) {
 int run_find_arrays(int argc, char** argv) {
     cout << "\nMCAAT — Metagenomic CRISPR Array Analysis\n\n";
 
-    Settings settings = parse_arguments(argc, argv);
-    if (check_for_error(settings)) {
-        cout << "  Folder " << settings.output_folder << " will be deleted.\n";
-        cout << "  Remove it? (y/n): ";
-        char answer;
-        cin >> answer;
-        if (answer != 'y' && answer != 'Y') {
-            cout << "  Exiting.\n";
-            return 1;
-        }
-        fs::remove_all(settings.output_folder);
-        return 1;
+    const ParsedArguments arguments = parse_arguments(argc, argv);
+    if (arguments.show_help) {
+        cout << help_text();
+        return 0;
     }
+    Settings settings = arguments.settings;
+    print_summary(settings);
+
+    // Nothing is written before the settings are known to be valid.
+    const string invalid = settings.print_settings();
+    if (!invalid.empty()) throw runtime_error("Invalid settings: " + invalid);
+
+    // Sections without an explicit thread count, including MEGAHIT's, follow --threads too.
+    omp_set_num_threads(static_cast<int>(settings.threads));
+
+    RunArtifacts artifacts;
+    step_prepare_output(settings, artifacts);
 
     auto t_start = chrono::high_resolution_clock::now();
     auto step_elapsed = [](chrono::high_resolution_clock::time_point t0) {
@@ -105,7 +121,7 @@ int run_find_arrays(int argc, char** argv) {
 
     cout << "[4/4] Cleaning up...\n";
     if (settings.autoclean) {
-        step_cleanup(settings);
+        step_cleanup(artifacts);
     } else {
         cout << "  ▸ Intermediate files kept (autoclean=false)\n";
     }

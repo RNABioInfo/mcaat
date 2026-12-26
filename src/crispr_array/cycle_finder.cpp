@@ -1,6 +1,7 @@
 #include "mcaat/crispr_array/cycle_finder.h"
 #include "mcaat/crispr_array/filters.h"
 #include "mcaat/config/settings.h"
+#include <algorithm>
 #include <stdexcept>
 #include <fstream>
 #include <stack>
@@ -25,6 +26,23 @@
  */
 
 
+namespace {
+
+// A neighbour this many times rarer than the reference node is treated as noise.
+constexpr uint64_t MAX_MULTIPLICITY_RATIO = 500;
+
+// Start nodes searched per thread before results are committed.
+constexpr size_t SEARCHES_PER_THREAD = 8;
+
+/// True when the neighbour is too rare. Multiplicity 0 is always too rare;
+/// it occurs once low-multiplicity edges are kept (low-abundance mode).
+bool IsTooRare(uint64_t reference_multiplicity, uint64_t neighbor_multiplicity) {
+    return neighbor_multiplicity == 0 ||
+           reference_multiplicity / neighbor_multiplicity > MAX_MULTIPLICITY_RATIO;
+}
+
+}  // namespace
+
 /**
  * @brief Checks if any incoming edge of a node is not equal to the node itself.
  */
@@ -41,14 +59,11 @@ bool CycleFinder::_IncomingNotEqualToCurrentNode(uint64_t node, size_t edge_inde
  */
 bool CycleFinder::_BackgroundCheck(uint64_t original_node, size_t repeat_multiplicity, uint64_t neighbor_node) {
     auto neighbor_node_multiplicity = this->settings.sdbg->EdgeMultiplicity(neighbor_node);
-    // Use lock-free visited test (atomic bitset) to avoid contention
-    size_t idx = neighbor_node >> 6;
-    uint64_t mask = 1ULL << (neighbor_node & 63);
-    int tid = omp_get_thread_num();
-    if ((per_thread_visited[tid][idx] & mask) != 0) {
+    // Read only while searches run, so no lock is needed.
+    if (IsVisited(neighbor_node)) {
         return false;
     }
-    if (repeat_multiplicity / neighbor_node_multiplicity > 500) {
+    if (IsTooRare(repeat_multiplicity, neighbor_node_multiplicity)) {
         return false;
     }
     if (original_node == neighbor_node) {
@@ -106,7 +121,7 @@ void CycleFinder::_GetOutgoings(uint64_t node, SmallNodeSet& outgoings_set) {
     int flag = this->settings.sdbg->OutgoingEdges(node, outgoings);
     if(flag!=-1)
         for (const auto& outgoing : outgoings)
-            if (this->settings.sdbg->IsValidEdge(outgoing) && outgoing != node && !(this->settings.sdbg->EdgeMultiplicity(node) / this->settings.sdbg->EdgeMultiplicity(outgoing) > 500))
+            if (this->settings.sdbg->IsValidEdge(outgoing) && outgoing != node && !IsTooRare(this->settings.sdbg->EdgeMultiplicity(node), this->settings.sdbg->EdgeMultiplicity(outgoing)))
                 outgoings_set.insert(outgoing);
     
     
@@ -124,7 +139,7 @@ void CycleFinder::_GetIncomings(uint64_t node, SmallNodeSet& incomings_set) {
     int flag = this->settings.sdbg->IncomingEdges(node, incomings);
     if (flag!=-1)
         for (const auto& incoming : incomings)
-            if (this->settings.sdbg->IsValidEdge(incoming) && incoming != node && !(this->settings.sdbg->EdgeMultiplicity(node) / this->settings.sdbg->EdgeMultiplicity(incoming) > 500))
+            if (this->settings.sdbg->IsValidEdge(incoming) && incoming != node && !IsTooRare(this->settings.sdbg->EdgeMultiplicity(node), this->settings.sdbg->EdgeMultiplicity(incoming)))
                 incomings_set.insert(incoming);
 }
 // ## END: HELPER FUNCTIONS FOR DLS ##
@@ -195,14 +210,14 @@ vector<vector<uint64_t>> CycleFinder::FindCycle(uint64_t start_node, vector<uint
                 backtrack_lengths.back() = min(backtrack_lengths.back(), backtrack_length);
             }
             if (backtrack_length < this->settings.cycle_finder_settings.cycle_max_length) {
-                vector<pair<int, int>> relax_stack;
+                vector<pair<int, uint64_t>> relax_stack;
                 relax_stack.push_back(make_pair(backtrack_length, v));
 
                 phmap::flat_hash_set<uint64_t> path_set(path.begin(), path.end());
 
                 while (!relax_stack.empty()) {
                     int bl = relax_stack.back().first;
-                    int u = relax_stack.back().second;
+                    uint64_t u = relax_stack.back().second;
                     relax_stack.pop_back();
                     if (lock.try_emplace(u, this->settings.cycle_finder_settings.cycle_max_length).first->second < this->settings.cycle_finder_settings.cycle_max_length - bl + 1) {
                         lock[u] = this->settings.cycle_finder_settings.cycle_max_length - bl + 1;
@@ -216,39 +231,110 @@ vector<vector<uint64_t>> CycleFinder::FindCycle(uint64_t start_node, vector<uint
             }
         }
     }
-    
-    
-    if (cycles.empty()) return {};
-
-    // Mark visited nodes atomically (no global critical section)
-    for (const auto& cycle : cycles)
-        for (const auto& node : cycle) {
-            size_t idx = node >> 6;
-            uint64_t mask = 1ULL << (node & 63);
-            int tid = omp_get_thread_num();
-            per_thread_visited[tid][idx] |= mask;
-        }
 
     return cycles;
 }
 
-
 /**
- * @brief Utility function to initialize and start the cycle finding process from a given node.
+ * @brief Searches the cycles through one start node. Does not change shared state.
  */
-vector<vector<uint64_t>> CycleFinder::FindCycleUtil(uint64_t start_node) {
+CycleFinder::CycleSearch CycleFinder::SearchCycles(uint64_t start_node) {
+    // A marked start node is rejected as its own successor, so no cycle can close.
+    if (IsVisited(start_node)) return {};
+
+    CycleSearch search;
     vector<uint64_t> path;
-    phmap::flat_hash_map<uint64_t, int> lock;
     vector<SmallNodeSet> stack;
     vector<int> backtrack_lengths;
     path.push_back(start_node);
-    lock[start_node] = 0;
+    search.touched[start_node] = 0;
     SmallNodeSet outgoings;
     this->_GetOutgoings(start_node, outgoings, this->settings.sdbg->EdgeMultiplicity(start_node));
     stack.push_back(outgoings);
     backtrack_lengths.push_back(this->settings.cycle_finder_settings.cycle_max_length);
-    return FindCycle(start_node, path, lock, stack, backtrack_lengths);
+    search.cycles = FindCycle(start_node, path, search.touched, stack, backtrack_lengths);
+
+    // Nodes left on the stack when the step limit ends a search were read as well.
+    for (const auto& level : stack)
+        for (uint8_t i = 0; i < level.count; ++i)
+            search.touched.try_emplace(level.nodes[i], 0);
+    return search;
 }
+
+/**
+ * @brief Marks the nodes of the cycles so that later searches in the bucket skip them.
+ */
+void CycleFinder::MarkVisited(const vector<vector<uint64_t>>& cycles,
+                              phmap::flat_hash_set<uint64_t>& newly_visited) {
+    for (const auto& cycle : cycles)
+        for (uint64_t node : cycle) {
+            uint64_t& word = visited[node >> 6];
+            const uint64_t mask = 1ULL << (node & 63);
+            if ((word & mask) == 0) {
+                word |= mask;
+                newly_visited.insert(node);
+            }
+        }
+}
+
+/**
+ * @brief Finds the cycles of one bucket. The result does not depend on the thread count.
+ *
+ * Which cycles are found depends on the order of the start nodes, because each
+ * result marks nodes that later searches must avoid. The order is therefore fixed:
+ * ascending node id. Threads search a batch ahead against the marks known at the
+ * start of the batch. Results are then committed in order. A search that read a
+ * node marked earlier in the same batch is repeated, so every committed result is
+ * exactly what a single thread would have found.
+ */
+size_t CycleFinder::FindCyclesInBucket(const vector<uint64_t>& start_nodes) {
+    std::fill(visited.begin(), visited.end(), 0);
+    const int threads = static_cast<int>(std::max<size_t>(1, this->settings.threads));
+    const size_t batch_size = threads == 1 ? 1 : static_cast<size_t>(threads) * SEARCHES_PER_THREAD;
+    size_t cycle_count = 0;
+
+    vector<uint64_t> batch;
+    vector<CycleSearch> searches;
+    phmap::flat_hash_set<uint64_t> newly_visited;
+
+    size_t next = 0;
+    while (next < start_nodes.size()) {
+        batch.clear();
+        for (; next < start_nodes.size() && batch.size() < batch_size; ++next)
+            if (!IsVisited(start_nodes[next])) batch.push_back(start_nodes[next]);
+
+        searches.clear();
+        searches.resize(batch.size());
+        // Shared data (graph, visited) is only read here. Each thread writes its own slot.
+        #pragma omp parallel for num_threads(threads) schedule(dynamic, 1) if (batch.size() > 1)
+        for (size_t i = 0; i < batch.size(); ++i)
+            searches[i] = this->SearchCycles(batch[i]);
+
+        newly_visited.clear();
+        for (size_t i = 0; i < batch.size(); ++i) {
+            if (IsVisited(batch[i])) continue;
+            CycleSearch& search = searches[i];
+            if (search.DependsOn(newly_visited)) search = this->SearchCycles(batch[i]);
+            if (search.cycles.empty()) continue;
+            MarkVisited(search.cycles, newly_visited);
+            cycle_count += search.cycles.size();
+            this->results[batch[i]] = std::move(search.cycles);
+        }
+    }
+    return cycle_count;
+}
+
+bool CycleFinder::CycleSearch::DependsOn(const phmap::flat_hash_set<uint64_t>& nodes) const {
+    if (nodes.size() < touched.size()) {
+        for (uint64_t node : nodes)
+            if (touched.count(node)) return true;
+        return false;
+    }
+    for (const auto& entry : touched)
+        if (nodes.count(entry.first)) return true;
+    return false;
+}
+
 /**
  * @brief Performs a depth-limited search to determine if a path exists between two nodes within a certain depth.
  * Optimized using megahit's graph traversal patterns.
@@ -334,8 +420,8 @@ bool CycleFinder::DepthLevelSearch(uint64_t start, uint64_t target, int limit, i
                     continue;
                 }
                 // Multiplicity pruning: skip paths into low-coverage branches
-                if (this->settings.sdbg->EdgeMultiplicity(start_node) /
-                    this->settings.sdbg->EdgeMultiplicity(neighbor) > 500) {
+                if (IsTooRare(this->settings.sdbg->EdgeMultiplicity(start_node),
+                              this->settings.sdbg->EdgeMultiplicity(neighbor))) {
                     continue;
                 }
                 // Cycle found: start_node is reachable from itself
@@ -439,8 +525,7 @@ bool CycleFinder::BidirectionalBFS(uint64_t start, int limit) {
                     const auto multiplicity =
                         settings.sdbg->EdgeMultiplicity(nb);
 
-                    if (multiplicity == 0 ||
-                        start_multiplicity / multiplicity > 500)
+                    if (IsTooRare(start_multiplicity, multiplicity))
                         continue;
 
                     if (nb == start ||
@@ -481,8 +566,7 @@ bool CycleFinder::BidirectionalBFS(uint64_t start, int limit) {
                     const auto multiplicity =
                         settings.sdbg->EdgeMultiplicity(nb);
 
-                    if (multiplicity == 0 ||
-                        start_multiplicity / multiplicity > 500)
+                    if (IsTooRare(start_multiplicity, multiplicity))
                         continue;
 
                     if (fwd_test(nb)) return true;
@@ -576,9 +660,6 @@ void CycleFinder::InvalidateMultiplicityOneNodes() {
  */
 size_t CycleFinder::ChunkStartNodes(map<int, vector<uint64_t>, greater<int>>& start_nodes_chunked) {
     const int chunk_size = 20000;
-    if(!this->settings.cycle_finder_settings.low_abundance){
-        this->InvalidateMultiplicityOneNodes();
-    }
     size_t n = this->settings.sdbg->size();
     int threads = static_cast<int>(this->settings.threads);
 
@@ -615,6 +696,9 @@ size_t CycleFinder::ChunkStartNodes(map<int, vector<uint64_t>, greater<int>>& st
             vec.insert(vec.end(), entry.second.begin(), entry.second.end());
         }
     }
+    // Threads finish in any order. A fixed order keeps the results reproducible.
+    for (auto &entry : start_nodes_chunked)
+        std::sort(entry.second.begin(), entry.second.end());
 
    //writeStartNodesToFile(start_nodes_chunked, "start_nodes.txt");
     size_t sum_of_all_quantities_in_all_chunks = 0;
@@ -635,11 +719,16 @@ int CycleFinder::FindApproximateCRISPRArrays()
     vector<uint64_t> tips = this->CollectTips();
     std::cout << "  ▸ Graph: " << this->settings.sdbg->size() << " nodes, tips: " << tips.size() << std::endl;
     
-    this->InvalidateMultiplicityOneNodes();
+    // Edges seen once are mostly read errors. Low-abundance mode keeps them, because
+    // in a rare genome they can be real.
+    if (this->settings.cycle_finder_settings.low_abundance)
+        std::cout << "  ▸ Pre-filter: off (low-abundance mode)" << std::endl;
+    else
+        this->InvalidateMultiplicityOneNodes();
     for ( uint64_t tip : tips) {
         this->RecursiveReduction(tip);
     }
-    int valid_edges = 0;
+    uint64_t valid_edges = 0;
     #pragma omp parallel for reduction(+:valid_edges)
     for (uint64_t node = 0; node < this->settings.sdbg->size(); node++) {
         if (this->settings.sdbg->IsValidEdge(node)) {
@@ -655,9 +744,8 @@ int CycleFinder::FindApproximateCRISPRArrays()
     std::cout << "  ▸ Params: max-len=" << this->settings.cycle_finder_settings.cycle_max_length
               << "  min-len=" << this->settings.cycle_finder_settings.cycle_min_length
               << "  threads=" << this->settings.threads << std::endl;
-        std::unordered_map<uint64_t, std::vector<std::vector<uint64_t>>> all_cycles;
 
-    // Allocate visited bitsets before ChunkStartNodes so BFS/DLS can reuse them.
+    // Allocate visited bitsets for the reachability check in ChunkStartNodes.
     int max_threads = static_cast<int>(this->settings.threads);
     size_t words = (this->settings.sdbg->size() + 63) / 64;
     per_thread_visited.resize(max_threads);
@@ -673,49 +761,16 @@ int CycleFinder::FindApproximateCRISPRArrays()
     map<int, vector<uint64_t>, greater<int>> start_nodes_chunked;
     size_t start_nodes_amount=this->ChunkStartNodes(start_nodes_chunked);
     std::cout << "  ▸ Start nodes: " << start_nodes_amount << std::endl;
-    size_t counter = 0;
+    // The per-thread bitsets are not needed any more. One shared bitset is enough below.
+    vector<vector<uint64_t>>().swap(per_thread_visited);
+    vector<vector<uint32_t>>().swap(per_thread_dirty);
+    visited.assign(words, 0);
+
     for (auto nodes_iterator = start_nodes_chunked.begin(); nodes_iterator != start_nodes_chunked.end(); nodes_iterator++) {
-        // Reset visited bitmaps so nodes from a higher-multiplicity bucket don't
-        // block traversal in lower-multiplicity buckets.
-        for (auto &v : per_thread_visited)
-            std::fill(v.begin(), v.end(), 0);
-        size_t cumulative_at_bucket_start = cumulative;
-        auto thread_count = static_cast<int>(this->settings.threads);
-        if (static_cast<int>(nodes_iterator->second.size()) < thread_count)
-            thread_count = nodes_iterator->second.size();
-
-        // Per-thread results to avoid concurrent modification of shared unordered_map
-        vector<unordered_map<uint64_t, vector<vector<uint64_t>>>> local_results(thread_count);
-        vector<size_t> local_cycle_counts(thread_count, 0);
-        vector<size_t> local_processed(thread_count, 0);
-
-        #pragma omp parallel num_threads(thread_count)
-        {
-            int tid = omp_get_thread_num();
-            #pragma omp for schedule(static)
-            for (uint64_t start_node_index = 0; start_node_index < nodes_iterator->second.size(); start_node_index++) {
-                uint64_t start_node = nodes_iterator->second[start_node_index];
-                vector<vector<uint64_t>> cycles = this->FindCycleUtil(start_node);
-                local_cycle_counts[tid] += cycles.size();
-                local_processed[tid] += 1;
-                if (!cycles.empty()) {
-                    local_results[tid][start_node] = std::move(cycles);
-                }
-            }
-        }
-
-        // Merge local results into shared structures (serial merge)
-        for (int t = 0; t < thread_count; ++t) {
-            for (auto &entry : local_results[t]) {
-                this->results[entry.first] = std::move(entry.second);
-            }
-            cumulative += local_cycle_counts[t];
-            counter += local_processed[t];
-        }
+        const size_t cycles_in_bucket = this->FindCyclesInBucket(nodes_iterator->second);
+        cumulative += cycles_in_bucket;
 
         malloc_trim(0);
-        // Summarize work performed for this multiplicity bucket and avoid printing too often
-        size_t cycles_in_bucket = cumulative - cumulative_at_bucket_start;
         std::cout << "  ▸ Bucket log2=" << nodes_iterator->first << ": "
                   << nodes_iterator->second.size() << " nodes, "
                   << cycles_in_bucket << " cycles (total " << cumulative << ")" << std::endl;
@@ -736,13 +791,17 @@ void CycleFinder::writeMapToFile(
     const std::string& filename)
 {
     std::ofstream out(filename);
-    if (!out.is_open()) {
-        std::cerr << "Error: Cannot write cycles to: " << filename << std::endl;
-        return;
-    }
+    if (!out.is_open()) throw std::runtime_error("Cannot write cycles to: " + filename);
     const size_t k = this->settings.sdbg->k();
     std::vector<uint8_t> seq(k);
-    for (const auto& [start_node, cycle_vec] : cycles) {
+    // Hash order differs between runs and libraries, so write in node order.
+    vector<uint64_t> start_nodes;
+    start_nodes.reserve(cycles.size());
+    for (const auto& entry : cycles) start_nodes.push_back(entry.first);
+    std::sort(start_nodes.begin(), start_nodes.end());
+
+    for (uint64_t start_node : start_nodes) {
+        const auto& cycle_vec = cycles.at(start_node);
         for (const auto& cycle : cycle_vec) {
             for (size_t i = 0; i < cycle.size(); ++i) {
                 seq.assign(k, 0);

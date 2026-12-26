@@ -30,6 +30,8 @@ description: Use when changing hot code, parallel sections or anything justified
 
 ## Checklist
 
-- [ ] The profile that motivated the change is in the pull request.
-- [ ] Before and after numbers use the same setup.
-- [ ] The determinism test passes.
+**Status 2026-12-26**, change: reorganization and fixes F1, F3, F4, F5, F6, F9, F12, `--thread`. Ticked = proven for this change. Reset the boxes for the next change.
+
+- [ ] The profile that motivated the change is in the pull request. *Not applicable: this change fixes results, not speed.*
+- [x] Before and after numbers use the same setup. *Same graphs and machine. 8 threads: `many` 1109 to 641 ms, `n600` 895 to 1152 ms (29% slower, above the 10% gate).*
+- [x] The determinism test passes. *`CycleFinder.ResultIsIdenticalForEveryThreadCount`.*

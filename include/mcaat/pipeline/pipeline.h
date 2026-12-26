@@ -5,7 +5,11 @@
 
 #include "mcaat/cas/filtered_array.h"
 #include "mcaat/config/settings.h"
+#include "mcaat/pipeline/run_artifacts.h"
 #include "sdbg/sdbg.h"
+
+/// Create the output folder and register the intermediate files of this run.
+void step_prepare_output(const Settings& settings, RunArtifacts& artifacts);
 
 void step_build_graph(Settings& settings);
 
@@ -26,6 +30,7 @@ void step_post_process(Settings& settings);
 std::vector<CRISPRPostProcessor::FilteredArray>
 step_build_filtered_arrays(const Settings& settings, const SDBG& sdbg);
 
-void step_cleanup(const Settings& settings);
+/// Delete the intermediate files this run created. Never touches other files.
+void step_cleanup(RunArtifacts& artifacts);
 
 #endif // PIPELINE_H

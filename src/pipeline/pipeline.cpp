@@ -13,16 +13,7 @@ void step_build_graph(Settings& settings) {
 }
 
 void step_load_graph(Settings& settings, SDBG& sdbg) {
-    namespace fs = std::filesystem;
-    std::string load_path;
-    if (settings.graph_input.empty()) {
-        load_path = settings.graph_folder + "/graph";
-    } else {
-        // If the user passed a directory, auto-append the prefix
-        load_path = fs::is_directory(settings.graph_input)
-            ? settings.graph_input + "/graph"
-            : settings.graph_input;
-    }
+    const std::string load_path = settings.graph_prefix();
     std::cout << "  ▸ Loading graph: " << load_path << std::endl;
     sdbg.LoadFromFile(load_path.c_str());
     std::cout << "  ▸ Graph loaded  (" << sdbg.size() << " nodes, k=" << sdbg.k() << ")" << std::endl;
@@ -47,14 +38,14 @@ step_build_filtered_arrays(const Settings& settings, const SDBG& sdbg) {
     return arrays;
 }
 
-void step_cleanup(const Settings& settings) {    namespace fs = std::filesystem;
-    fs::path graph_dir = fs::path(settings.output_folder) / "graph";
-    std::error_code ec;
-    fs::remove_all(graph_dir, ec);
-    if (ec) std::cerr << "  Warning: could not remove graph folder: " << ec.message() << std::endl;
-    fs::path cycles_file = fs::path(settings.output_folder) / "cycles.txt";
-    fs::remove(cycles_file, ec);
-    fs::path cycles_dir = fs::path(settings.output_folder) / "cycles";
-    fs::remove(cycles_dir, ec);
+void step_prepare_output(const Settings& settings, RunArtifacts& artifacts) {
+    std::filesystem::create_directories(settings.output_folder);
+    if (settings.graph_input.empty()) artifacts.create_directory(settings.graph_folder);
+    artifacts.create_directory(settings.cycles_folder);
+    artifacts.track_file(std::filesystem::path(settings.output_folder) / "cycles.txt");
+}
+
+void step_cleanup(RunArtifacts& artifacts) {
+    artifacts.remove_created();
     std::cout << "  ▸ Intermediate files removed" << std::endl;
 }

@@ -29,5 +29,7 @@ description: Use when allocating per node, per thread or per read, or when chang
 
 ## Checklist
 
-- [ ] The largest expected graph was calculated, not guessed.
-- [ ] No unbounded container lives for the whole run.
+**Status 2026-12-26**, change: reorganization and fixes F1, F3, F4, F5, F6, F9, F12, `--thread`. Ticked = proven for this change. Reset the boxes for the next change.
+
+- [ ] The largest expected graph was calculated, not guessed. *Open: no run on a real metagenome.*
+- [ ] No unbounded container lives for the whole run. *Open: all found cycles stay in memory until the end.*

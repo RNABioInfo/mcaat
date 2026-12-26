@@ -5,6 +5,7 @@
 /bin/
 /data/
 /build/
+/build-*/
 /CMakeFiles/
 cmake_install.cmake
 CMakeCache.txt

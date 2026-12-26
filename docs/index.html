@@ -340,7 +340,7 @@ chmod +x ./install.sh
         <div class="tune-header">
           <code>--cycle-min-length</code>
           <code>--cycle-max-length</code>
-          <span class="default">default: 27 / 77</span>
+          <span class="default">default: 46 / 100</span>
         </div>
         <div class="guidance">
           These define the size of cycles the graph searches for — roughly the combined length of one repeat and one spacer.
@@ -348,6 +348,32 @@ chmod +x ./install.sh
           The defaults cover the vast majority of known CRISPR systems.
           Only tighten these if you know your target organism's CRISPR type and want to reduce noise.
         </div>
+      </div>
+
+      <div class="tune-item">
+        <div class="tune-header">
+          <code>--min-spacer-len</code>
+          <code>--max-spacer-len</code>
+          <span class="default">default: 23 / 50</span>
+        </div>
+        <div class="guidance">Length range of the reported spacers.</div>
+      </div>
+
+      <div class="tune-item">
+        <div class="tune-header">
+          <code>--min-repeat-len</code>
+          <code>--max-repeat-len</code>
+          <span class="default">default: 23 / 55</span>
+        </div>
+        <div class="guidance">Length range of the reported repeats.</div>
+      </div>
+
+      <div class="tune-item">
+        <div class="tune-header">
+          <code>--benchmark</code>
+          <span class="default">default: none</span>
+        </div>
+        <div class="guidance">A file with expected sequences. The path is stored in <code>parameters.json</code>, but the comparison is not connected yet.</div>
       </div>
 
       <div class="tune-item">
@@ -366,9 +392,9 @@ chmod +x ./install.sh
       <div class="tune-item">
         <div class="tune-header">
           <code>--low-abundance</code>
-          <span class="default">default: true</span>
+          <span class="default">default: false</span>
         </div>
-        <div class="guidance">Enables a detection mode for metagenomes where the CRISPR-carrying organism is a minor fraction of the community. Leave it on for any environmental or gut metagenome. Set it to <code>false</code> only if you are running on a pure culture or a highly enriched sample where the target organism dominates.</div>
+        <div class="guidance">Keeps k-mers that were seen only once. By default they are removed, because most of them are sequencing errors. Set it to <code>true</code> if the CRISPR-carrying organism has very low coverage (about 3–5×) and you are missing spacers. Expect more false spacers in reads with sequencing errors.</div>
       </div>
 
       <div class="tune-item">
@@ -382,12 +408,12 @@ chmod +x ./install.sh
       <div class="tune-item">
         <div class="tune-header">
           <code>--threads</code>
-          <span class="default">default: CPU cores − 2</span>
+          <span class="default">default: CPU threads − 2</span>
         </div>
         <div class="guidance">
           On a laptop, the default is fine.
           On an HPC node, set this to the number of cores you have allocated,
-          otherwise MCAAT will try to use all physical cores on the node
+          otherwise MCAAT will use almost all threads of the node
           and compete with other jobs.
         </div>
       </div>
@@ -397,7 +423,7 @@ chmod +x ./install.sh
           <code>--autoclean</code>
           <span class="default">default: true</span>
         </div>
-        <div class="guidance">After a run, MCAAT removes the intermediate <code>graph/</code> and <code>cycles/</code> directories. Set to <code>false</code> to keep them — useful if you plan to inspect the graph or re-run detection with different parameters on the same dataset without rebuilding the graph.</div>
+        <div class="guidance">After a run, MCAAT removes the intermediate graph and cycle files that it created. A graph passed with <code>--graph</code> and files that existed before are kept. Set to <code>false</code> to keep them — useful if you plan to inspect the graph or re-run detection with different parameters on the same dataset without rebuilding the graph.</div>
       </div>
   </section>
 
@@ -419,7 +445,7 @@ output-folder=results/run_1
 ram=128G
 threads=26
 threshold-multiplicity=15
-low-abundance=true
+low-abundance=false
 autoclean=true</code></pre>
 
 <pre><code>mcaat --settings run.conf</code></pre>

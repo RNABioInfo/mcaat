@@ -95,7 +95,7 @@ std::string PhageCurator::_FetchNodeLastBase(size_t node) {
 
     std::vector<uint8_t> seq(k, 0);
     sdbg.GetLabel(node, seq.data());
-    char base = safe_base_from_code(seq[0]);
+    char base = safe_base_from_code(seq[k - 1]);  // GetLabel writes the first base to seq[0]
     return std::string(1, base);
 }
 
