@@ -1,4 +1,4 @@
-#include "protospacer_detection/isolate_protospacers.h"
+#include "mcaat/protospacer_detection/isolate_protospacers.h"
 #include <vector>
 #include <sstream>
 

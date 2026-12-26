@@ -1,5 +1,5 @@
-#include "cas/cas_gene_detector.h"
-#include "cas/cas_workflow.h"  // For SearchDirection enum
+#include "mcaat/cas/cas_gene_detector.h"
+#include "mcaat/cas/cas_workflow.h"  // For SearchDirection enum
 #include <algorithm>
 #include <numeric>
 #include <unordered_map>

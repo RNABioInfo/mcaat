@@ -1,4 +1,4 @@
-#include "protospacer_detection/phage_curator.h"
+#include "mcaat/protospacer_detection/phage_curator.h"
 #include <fstream>
 #include <deque>
 #include <cstdio> // for std::remove

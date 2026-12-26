@@ -1,4 +1,4 @@
-#include "io/reads.h"
+#include "mcaat/io/reads.h"
 
 vector<string> extract_sequences_from_fastq_file(const string& fastq_file_path) {
     vector<string> sequences;

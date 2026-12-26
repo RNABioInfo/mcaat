@@ -1,6 +1,6 @@
-#include "crispr_array/cycle_finder.h"
-#include "crispr_array/filters.h"
-#include "core/settings.h"
+#include "mcaat/crispr_array/cycle_finder.h"
+#include "mcaat/crispr_array/filters.h"
+#include "mcaat/config/settings.h"
 #include <stdexcept>
 #include <fstream>
 #include <stack>
