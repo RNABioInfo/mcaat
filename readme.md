@@ -19,7 +19,7 @@ Outperforms assembly-based workflows and other assembly-free CRISPR detectors on
 
 ## Requirements
 
-- CMake ≥ 3.12, C++17, zlib, OpenMP, BZip2
+- CMake ≥ 3.12, C++17, zlib, OpenMP
 - Docker (recommended for production use)
 
 ## Build
@@ -133,6 +133,8 @@ ATCGATCGATCGATCGATCGATCG
         --------------------    TTGGCCAATCGATCGATCAAAACGGG
         ATCGATCGATCGATCTATCG    GGAATTCCAATCGATCGAATACCCAC   ← repeat variant
 ```
+
+The graph contains both strands, so an array usually appears twice, once as the reverse complement. The order of the spacers is not their genomic order.
 
 The consensus repeat sequence is on its own line. Each spacer entry shows the repeat variant (or dashes when it matches the consensus exactly) followed by the spacer sequence.
 

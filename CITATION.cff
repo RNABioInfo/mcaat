@@ -11,7 +11,7 @@ date-released: "2025-02-20"
 url: "https://github.com/RNABioInfo/mcaat.git"
 preferred-citation:
   type: article
-  title: "MCAAT: Metagenomic CRISPR Array Analysis Tool"
+  title: "Metagenomic CRISPR Array Analysis Tool: a novel graph-based approach to finding CRISPR arrays in metagenomic datasets"
   authors:
     - family-names: "Talibli"
       given-names: "Fikrat"

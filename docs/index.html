@@ -1,581 +1,359 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>MCAAT — Manual</title>
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>MCAAT User Manual</title>
+<meta name="description" content="User manual of MCAAT, a graph-based tool for finding CRISPR arrays in unassembled metagenomic reads."/>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  :root {
+    --ink: #1f2328; --muted: #59636e; --rule: #d5d9de; --faint: #f6f7f8; --link: #1f5fa8;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  }
+  html { color-scheme: light; scroll-padding-top: 4.5rem; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 16px/1.6 var(--sans); }
+  a { color: var(--link); text-underline-offset: 2px; }
+  a:focus-visible, pre:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
-    :root {
-      --sidebar-w: 230px;
-      --accent:    #2563eb;
-      --code-bg:   #1e1e2e;
-      --code-fg:   #cdd6f4;
-      --border:    #e2e8f0;
-      --text:      #1e293b;
-      --muted:     #64748b;
-      --bg:        #ffffff;
-      --nav-bg:    #eef1f5;
-      --nav-fg:    #475569;
-    }
+  .wrap { max-width: 50rem; margin: 0 auto; padding: 0 1.5rem; }
+  .bar { position: sticky; top: 0; background: #fff; border-bottom: 1px solid var(--rule); z-index: 1; }
+  .bar .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
+  .bar a { padding: .8rem 0; color: var(--ink); text-decoration: none; }
+  .bar a:hover { color: var(--link); text-decoration: underline; }
+  .bar .name { font-weight: 700; margin-right: auto; }
 
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  h1 { font-size: 2rem; line-height: 1.25; margin: 3rem 0 .5rem; }
+  .intro { margin: 0; font-size: 1.1rem; color: var(--muted); }
+  h2 { font-size: 1.7rem; line-height: 1.3; margin: 0 0 .4rem; }
+  h3 { font-size: 1.3rem; line-height: 1.35; margin: 2.8rem 0 .7rem; }
+  h4 { font-size: 1rem; margin: 1.8rem 0 .4rem; }
+  .part { margin-top: 3rem; padding-top: 2.2rem; border-top: 1px solid var(--rule); }
+  .lead { color: var(--muted); }
+  .jump { list-style: none; display: flex; flex-wrap: wrap; gap: .3rem 1.3rem; margin: 0; padding: 0; }
+  .jump li { margin: 0; }
 
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      font-size: 15px;
-      color: var(--text);
-      background: var(--bg);
-      display: flex;
-      min-height: 100vh;
-    }
+  p { margin: 0 0 1rem; }
+  main ul:not(.jump), main ol { margin: 0 0 1rem; padding-left: 1.4rem; }
+  main li { margin-bottom: .4rem; }
 
-    /* ── Sidebar ─────────────────────────────── */
-    nav {
-      width: var(--sidebar-w);
-      min-width: var(--sidebar-w);
-      background: var(--nav-bg);
-      position: fixed;
-      top: 0; left: 0; bottom: 0;
-      overflow-y: auto;
-      padding-bottom: 2rem;
-    }
-    .nav-brand {
-      padding: 1.6rem 1.5rem 1.4rem;
-      border-bottom: 1px solid var(--border);
-    }
-     .nav-brand h1 { font-size: 1rem; font-weight: 700; color: var(--text); letter-spacing: 0.04em; }
-    .nav-brand span { font-size: 0.72rem; color: var(--muted); }
+  code { font: .875em var(--mono); overflow-wrap: anywhere; }
+  pre { margin: 0 0 1.2rem; padding: .9rem 1rem; background: var(--faint); border-radius: 6px; overflow-x: auto; font: 13.5px/1.55 var(--mono); }
+  pre code { font: inherit; overflow-wrap: normal; }
 
-    .nav-group {
-      font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.1em;
-      color: #94a3b8; font-weight: 700; padding: 1.2rem 1.5rem 0.35rem;
-    }
-    nav a {
-      display: block; padding: 0.38rem 1.5rem; color: var(--nav-fg);
-      text-decoration: none; font-size: 0.82rem;
-      border-left: 3px solid transparent;
-      transition: color 0.12s, border-color 0.12s, background 0.12s;
-    }
-    nav a:hover, nav a.active {
-      color: var(--accent); border-left-color: var(--accent);
-      background: #eff6ff;
-    }
+  figure { margin: 1.6rem 0 1.8rem; }
+  figure svg { display: block; width: 100%; height: auto; }
+  figcaption { margin-top: .5rem; font-size: .9rem; color: var(--muted); }
 
-    /* ── Main ────────────────────────────────── */
-    main {
-      margin-left: var(--sidebar-w);
-      max-width: 860px;
-      padding: 3rem 3.5rem 5rem;
-      width: 100%;
-    }
+  .table { overflow-x: auto; margin: 1rem 0 1.8rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .94rem; }
+  caption { text-align: left; font-weight: 600; padding-bottom: .5rem; }
+  th { text-align: left; font-weight: 600; border-bottom: 1px solid var(--ink); }
+  th, td { padding: .5rem 1rem .5rem 0; vertical-align: top; }
+  tbody td { border-bottom: 1px solid var(--rule); }
+  td:first-child code { overflow-wrap: normal; white-space: nowrap; }
 
-    /* ── Page header ─────────────────────────── */
-    .page-header {
-      margin-bottom: 3rem; padding-bottom: 2rem; border-bottom: 1px solid var(--border);
-    }
-    .page-header h1 { font-size: 1.75rem; font-weight: 700; margin-bottom: 0.4rem; }
-    .page-header .subtitle {
-      color: var(--muted); font-size: 0.92rem; line-height: 1.65;
-      margin-bottom: 1.1rem; max-width: 620px;
-    }
-    .badges a { margin-right: 0.35rem; display: inline-block; }
-    .badges img { height: 20px; vertical-align: middle; }
+  .note { margin: 0 0 1.2rem; padding: .8rem 1rem; background: var(--faint); border-radius: 6px; }
+  footer { margin: 3.5rem 0 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); font-size: .9rem; color: var(--muted); }
 
-    /* ── Sections ────────────────────────────── */
-    section { margin-bottom: 3rem; scroll-margin-top: 1.5rem; }
-    section h2 {
-      font-size: 1.2rem; font-weight: 600; margin-bottom: 1.2rem;
-      padding-bottom: 0.5rem; border-bottom: 1px solid var(--border);
-    }
-    section h3 {
-      font-size: 0.82rem; font-weight: 700; text-transform: uppercase;
-      letter-spacing: 0.07em; color: var(--muted); margin: 1.8rem 0 0.7rem;
-    }
-
-    p { line-height: 1.75; margin-bottom: 0.8rem; }
-    p:last-child { margin-bottom: 0; }
-
-    /* ── Code ────────────────────────────────── */
-    pre {
-      background: var(--code-bg); color: var(--code-fg); border-radius: 8px;
-      padding: 1.1rem 1.4rem; overflow-x: auto; font-size: 0.8rem;
-      line-height: 1.65; margin: 0.9rem 0;
-    }
-    code { font-family: "SF Mono", "Fira Code", "Cascadia Code", Consolas, monospace; }
-    :not(pre) > code {
-      background: #f1f5f9; color: #1d4ed8;
-      padding: 0.1em 0.4em; border-radius: 4px; font-size: 0.84em;
-    }
-
-    /* ── Decision cards ──────────────────────── */
-    .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1rem 0; }
-    .card {
-      border: 1px solid var(--border); border-radius: 8px;
-      padding: 1.1rem 1.2rem;
-    }
-    .card h4 { font-size: 0.85rem; font-weight: 600; margin-bottom: 0.5rem; }
-    .card p  { font-size: 0.84rem; color: var(--muted); line-height: 1.6; margin: 0; }
-    .card.rec { border-color: var(--accent); background: #eff6ff; }
-    .card.rec h4 { color: var(--accent); }
-
-    /* ── Tuning rows ─────────────────────────── */
-    .tune-list { display: flex; flex-direction: column; gap: 0.9rem; margin: 1rem 0; }
-    .tune-item {
-      padding: 0.9rem 1rem;
-      background: #f8fafc; border-radius: 8px; border: 1px solid var(--border);
-    }
-    .tune-item .tune-header { display: flex; align-items: baseline; gap: 0.6rem; margin-bottom: 0.5rem; flex-wrap: wrap; }
-    .tune-item code { font-size: 0.8rem; color: #1d4ed8; }
-    .tune-item .default { font-size: 0.72rem; color: var(--muted); }
-    .tune-item .guidance { font-size: 0.84rem; line-height: 1.65; color: var(--text); }
-
-    /* ── Tables ──────────────────────────────── */
-    .table-wrap { overflow-x: auto; margin: 0.8rem 0; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.855rem; }
-    th {
-      text-align: left; padding: 0.55rem 0.9rem; background: #f8fafc;
-      border-bottom: 2px solid var(--border); font-weight: 600; color: var(--muted);
-      font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em;
-    }
-    td { padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--border); vertical-align: top; line-height: 1.6; }
-    tr:last-child td { border-bottom: none; }
-
-    /* ── Callout ─────────────────────────────── */
-    .note {
-      background: #eff6ff; border-left: 4px solid var(--accent);
-      border-radius: 0 6px 6px 0; padding: 0.85rem 1rem;
-      font-size: 0.875rem; margin: 1rem 0; color: #1e40af;
-    }
-    .note strong { font-weight: 600; }
-    .note a { color: var(--accent); }
-    .note pre { margin-top: 0.6rem; background: #1e3a5f; color: #bfdbfe; }
-
-    .tip {
-      background: #f0fdf4; border-left: 4px solid #16a34a;
-      border-radius: 0 6px 6px 0; padding: 0.85rem 1rem;
-      font-size: 0.875rem; margin: 1rem 0; color: #15803d;
-    }
-    .tip strong { font-weight: 600; }
-
-    /* ── Annotated output ────────────────────── */
-    .annotated { display: flex; gap: 0; margin: 1rem 0; }
-    .annotated pre { flex: 1; border-radius: 8px 0 0 8px; margin: 0; min-width: 0; }
-    .ann-labels {
-      background: #f8fafc; border: 1px solid var(--border); border-left: none;
-      border-radius: 0 8px 8px 0; min-width: 180px;
-      display: flex; flex-direction: column; justify-content: space-around;
-      padding: 1.1rem 1rem;
-    }
-    .ann-labels span {
-      font-size: 0.75rem; color: var(--muted); line-height: 1.4;
-      display: flex; align-items: center; gap: 0.4rem;
-    }
-    .ann-labels span::before { content: "←"; color: var(--accent); font-weight: 700; }
-
-    /* ── File tree ───────────────────────────── */
-    .tree {
-      font-family: "SF Mono", Consolas, monospace; font-size: 0.82rem;
-      background: #f8fafc; border: 1px solid var(--border); border-radius: 8px;
-      padding: 1rem 1.4rem; line-height: 1.9;
-    }
-    .tree .dir { color: var(--accent); font-weight: 600; }
-    .tree .comment { color: var(--muted); }
-
-    /* ── Footer ──────────────────────────────── */
-    footer {
-      margin-top: 4rem; padding-top: 1.5rem; border-top: 1px solid var(--border);
-      font-size: 0.82rem; color: var(--muted);
-    }
-    footer a { color: var(--accent); text-decoration: none; }
-    footer a:hover { text-decoration: underline; }
-
-    @media (max-width: 760px) {
-      nav { display: none; }
-      main { margin-left: 0; padding: 2rem 1.4rem 4rem; }
-      .cards { grid-template-columns: 1fr; }
-      .tune-item { display: block; }
-      .annotated { flex-direction: column; }
-      .annotated pre { border-radius: 8px 8px 0 0; }
-      .ann-labels { border-radius: 0 0 8px 8px; border-left: 1px solid var(--border); border-top: none; }
-    }
-  </style>
+  @media (max-width: 600px) {
+    .wrap { padding: 0 1.1rem; } .bar .wrap { gap: 0 1.1rem; } h1 { font-size: 1.7rem; margin-top: 2rem; }
+  }
+  @media print { .bar, .jump { display: none; } body { font-size: 10.5pt; } pre { white-space: pre-wrap; } pre, figure, tr { break-inside: avoid; } h2, h3, h4 { break-after: avoid; } }
+</style>
 </head>
 <body>
-
-<nav id="sidebar">
-  <div class="nav-brand">
-    <h1>MCAAT</h1>
-    <span>v1.0.0 &nbsp;·&nbsp; Manual</span>
+<nav class="bar" aria-label="Main">
+  <div class="wrap">
+    <a class="name" href="#top">MCAAT</a>
+    <a href="#manual">User manual</a>
+    <a href="#details">Details</a>
+    <a href="https://github.com/RNABioInfo/mcaat">GitHub</a>
   </div>
-
-  <span class="nav-group">Get Started</span>
-  <a href="#quickstart">Quick Start</a>
-  <a href="#install">Installation</a>
-
-  <span class="nav-group">Running</span>
-  <a href="#your-data">Your Data</a>
-  <a href="#tuning">Tuning Parameters</a>
-  <a href="#settings">Settings File</a>
-
-  <span class="nav-group">Results</span>
-  <a href="#output">Reading the Output</a>
-  <a href="#next-steps">Next Steps</a>
-
-  <span class="nav-group">Project</span>
-  <a href="#citation">Citation</a>
 </nav>
 
-<main>
+<main class="wrap" id="top">
+<h1>MCAAT</h1>
+<p class="intro">Metagenomic CRISPR Array Analysis Tool. Finds CRISPR arrays directly in sequencing reads, without assembly.</p>
 
-  <header class="page-header">
-    <h1>MCAAT — User Manual</h1>
-    <p class="subtitle">
-      MCAAT finds CRISPR arrays directly in raw metagenomic reads — no assembly required.
-      It builds a de Bruijn graph from your reads and detects the cyclic repeat-spacer pattern that defines a CRISPR array.
-    </p>
-    <div class="badges">
-      <a href="https://www.gnu.org/licenses/gpl-3.0">
-        <img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="GPL v3"/>
-      </a>
-      <a href="https://hub.docker.com/r/feeka94/mcaat">
-        <img src="https://img.shields.io/docker/v/feeka94/mcaat?label=Docker%20Hub&color=2496ED" alt="Docker Hub"/>
-      </a>
-      <a href="https://hub.docker.com/r/feeka94/mcaat">
-        <img src="https://img.shields.io/docker/pulls/feeka94/mcaat" alt="Docker Pulls"/>
-      </a>
-      <a href="https://github.com/RNABioInfo/mcaat/releases">
-        <img src="https://img.shields.io/github/v/release/RNABioInfo/mcaat" alt="GitHub Release"/>
-      </a>
-    </div>
-  </header>
+<section class="part" id="manual">
+<h2>User manual</h2>
+<p class="lead">How to install and run MCAAT, all parameters, and how to read the output. Applies to the source code of December 2026.</p>
+<ul class="jump" aria-label="User manual: sections"><li><a href="#quickstart">Quick start</a></li><li><a href="#installation">Installation</a></li><li><a href="#usage">Running MCAAT</a></li><li><a href="#parameters">Parameters</a></li><li><a href="#output">Output</a></li><li><a href="#further">Further commands</a></li></ul>
 
+<section id="quickstart">
+<h3>Quick start</h3>
+<p>Compile MCAAT on Linux and run it on your reads:</p>
+<pre tabindex="0"><code>git clone --recurse-submodules https://github.com/RNABioInfo/mcaat.git
+cd mcaat
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j 8
 
-  <!-- ── Quick Start ───────────────────────────── -->
-  <section id="quickstart">
-    <h2>Quick Start</h2>
-    <p>Pull the image and point it at your reads. This is the full workflow for most users.</p>
-<pre><code>docker pull feeka94/mcaat:1.0.0
+./build/mcaat --input-files reads_R1.fastq.gz reads_R2.fastq.gz --output-folder results</code></pre>
+<p>The detected arrays are in <code>results/CRISPR_Arrays_1.txt</code>. The default parameters are a suitable starting point for most data sets.</p>
+</section>
 
-docker run --rm -v $(pwd):/data feeka94/mcaat:1.0.0 \
+<section id="installation">
+<h3>Installation</h3>
+<h4>From source</h4>
+<p>MCAAT is developed for Linux. Compilation requires Git, CMake 3.12 or later, a C++17 compiler with OpenMP, and zlib.</p>
+<pre tabindex="0"><code>git clone --recurse-submodules https://github.com/RNABioInfo/mcaat.git
+cd mcaat
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j 8
+./build/mcaat --help</code></pre>
+<p>If the repository was cloned without <code>--recurse-submodules</code>, run <code>git submodule update --init --recursive</code> first. On Debian and Ubuntu, <code>./install.sh</code> installs the dependencies with <code>sudo apt-get</code> and compiles the program; <code>./install.sh --install</code> also copies it to <code>/usr/local/bin</code>.</p>
+<p>By default the executable is optimized for the processor of the build machine. If it will run on other machines, such as the nodes of a cluster, add <code>-DMCAAT_NATIVE=OFF</code> to the first <code>cmake</code> command.</p>
+<h4>Verification</h4>
+<p>The unit tests are compiled on request. The first configuration downloads GoogleTest.</p>
+<pre tabindex="0"><code>cmake -S . -B build-test -DMCAAT_BUILD_TESTS=ON
+cmake --build build-test -j 8
+ctest --test-dir build-test --output-on-failure</code></pre>
+<h4>Docker</h4>
+<p>Images are available from <a href="https://hub.docker.com/r/feeka94/mcaat">Docker Hub</a>.</p>
+<pre tabindex="0"><code>docker run --rm -v "$(pwd)":/data feeka94/mcaat:1.0.1 \
   --input-files /data/reads_R1.fastq.gz /data/reads_R2.fastq.gz \
   --output-folder /data/results</code></pre>
+<p class="note"><strong>Version note.</strong> Images up to 1.0.1 (July 2026) were built before the corrections listed in the <a href="https://github.com/RNABioInfo/mcaat/blob/master/CHANGELOG.md">changelog</a> under “Unreleased”. Their options and results can differ from this manual. Compile from source to obtain the behaviour described here.</p>
+</section>
 
-    <p>
-      When it finishes, open <code>results/CRISPR_Arrays_1.txt</code>.
-      Each block in that file is one detected CRISPR array with its spacers.
-      See <a href="#output">Reading the Output</a> for how to interpret it.
-    </p>
-  </section>
-
-
-  <!-- ── Installation ──────────────────────────── -->
-  <section id="install">
-    <h2>Installation</h2>
-
-    <div class="cards">
-      <div class="card rec">
-        <h4>Docker <span style="font-weight:400;font-size:0.8rem;">(recommended)</span></h4>
-        <p>No dependencies to install. Works on any machine without manual setup.<br><a href="https://hub.docker.com/r/feeka94/mcaat" style="font-size:0.82rem;">hub.docker.com/r/feeka94/mcaat</a></p>
-      </div>
-      <div class="card">
-        <h4>Build from source</h4>
-        <p>Use this on HPC clusters without Docker, or if you need to modify the binary. Requires CMake ≥ 3.12, C++17, zlib, OpenMP, BZip2.</p>
-      </div>
-    </div>
-
-    <h3>Build from source</h3>
-<pre><code>git clone --recurse-submodules https://github.com/feeka94/mcaat.git
-cd mcaat
-chmod +x ./install.sh
-./install.sh              # binary → build/mcaat
-./install.sh --install    # also copies to system path</code></pre>
-
-    <div class="note">
-      <strong>Submodules are required.</strong> If you cloned without <code>--recurse-submodules</code>, run <code>git submodule update --init --recursive</code> before building.
-    </div>
-  </section>
-
-
-  <!-- ── Your Data ─────────────────────────────── -->
-  <section id="your-data">
-    <h2>Your Data</h2>
-
-    <p>MCAAT accepts FASTQ files, plain or gzip-compressed. Pass one file for single-end reads, two files for paired-end.</p>
-
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Situation</th><th>Command</th></tr></thead>
-        <tbody>
-          <tr>
-            <td>Paired-end (typical Illumina run)</td>
-            <td><code>--input-files R1.fastq.gz R2.fastq.gz</code></td>
-          </tr>
-          <tr>
-            <td>Single-end or merged reads</td>
-            <td><code>--input-files reads.fastq.gz</code></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <p>
-      Paired-end mode is preferred. Providing both files gives the graph builder more k-mer coverage across read pairs, which improves detection in lower-depth samples.
-    </p>
-  </section>
-
-
-  <!-- ── Tuning ─────────────────────────────────── -->
-  <section id="tuning">
-    <h2>Tuning Parameters</h2>
-
-    <p>
-      The defaults work for most metagenomic datasets. You only need to change parameters if you are seeing unexpected results — too many hits, too few, or arrays that look truncated.
-    </p>
-
-    <div class="tune-list">
-
-      <div class="tune-item">
-        <div class="tune-header">
-          <code>--cycle-min-length</code>
-          <code>--cycle-max-length</code>
-          <span class="default">default: 46 / 100</span>
-        </div>
-        <div class="guidance">
-          These define the size of cycles the graph searches for — roughly the combined length of one repeat and one spacer.
-          CRISPR repeats are typically 23–47 bp and spacers 26–72 bp.
-          The defaults cover the vast majority of known CRISPR systems.
-          Only tighten these if you know your target organism's CRISPR type and want to reduce noise.
-        </div>
-      </div>
-
-      <div class="tune-item">
-        <div class="tune-header">
-          <code>--min-spacer-len</code>
-          <code>--max-spacer-len</code>
-          <span class="default">default: 23 / 50</span>
-        </div>
-        <div class="guidance">Length range of the reported spacers.</div>
-      </div>
-
-      <div class="tune-item">
-        <div class="tune-header">
-          <code>--min-repeat-len</code>
-          <code>--max-repeat-len</code>
-          <span class="default">default: 23 / 55</span>
-        </div>
-        <div class="guidance">Length range of the reported repeats.</div>
-      </div>
-
-      <div class="tune-item">
-        <div class="tune-header">
-          <code>--benchmark</code>
-          <span class="default">default: none</span>
-        </div>
-        <div class="guidance">A file with expected sequences. The path is stored in <code>parameters.json</code>, but the comparison is not connected yet.</div>
-      </div>
-
-      <div class="tune-item">
-        <div class="tune-header">
-          <code>--threshold-multiplicity</code>
-          <span class="default">default: 20</span>
-        </div>
-        <div class="guidance">
-          Controls how many times a k-mer must appear in the reads before it is considered as a cycle start point.
-          Think of it as a depth filter: low-coverage datasets will miss real arrays if this is too high.
-          <strong>Lower it</strong> (e.g. 5–10) if your sequencing depth is &lt;10×, or if the CRISPR host is a rare community member and you are getting zero hits.
-          <strong>Raise it</strong> (e.g. 30–50) on deep datasets to cut false positives.
-        </div>
-      </div>
-
-      <div class="tune-item">
-        <div class="tune-header">
-          <code>--low-abundance</code>
-          <span class="default">default: false</span>
-        </div>
-        <div class="guidance">Keeps k-mers that were seen only once. By default they are removed, because most of them are sequencing errors. Set it to <code>true</code> if the CRISPR-carrying organism has very low coverage (about 3–5×) and you are missing spacers. Expect more false spacers in reads with sequencing errors.</div>
-      </div>
-
-      <div class="tune-item">
-        <div class="tune-header">
-          <code>--ram</code>
-          <span class="default">default: 95% of system RAM</span>
-        </div>
-        <div class="guidance">MCAAT builds the entire de Bruijn graph in memory. On a shared HPC node, set this explicitly to stay within your allocated memory quota. Use suffixed values: <code>8G</code>, <code>64G</code>, <code>128G</code>. The graph typically needs roughly 4–8 bytes per unique k-mer in your dataset.</div>
-      </div>
-
-      <div class="tune-item">
-        <div class="tune-header">
-          <code>--threads</code>
-          <span class="default">default: CPU threads − 2</span>
-        </div>
-        <div class="guidance">
-          On a laptop, the default is fine.
-          On an HPC node, set this to the number of cores you have allocated,
-          otherwise MCAAT will use almost all threads of the node
-          and compete with other jobs.
-        </div>
-      </div>
-
-      <div class="tune-item">
-        <div class="tune-header">
-          <code>--autoclean</code>
-          <span class="default">default: true</span>
-        </div>
-        <div class="guidance">After a run, MCAAT removes the intermediate graph and cycle files that it created. A graph passed with <code>--graph</code> and files that existed before are kept. Set to <code>false</code> to keep them — useful if you plan to inspect the graph or re-run detection with different parameters on the same dataset without rebuilding the graph.</div>
-      </div>
-  </section>
-
-
-
-
-  <!-- ── Settings File ─────────────────────────── -->
-  <section id="settings">
-    <h2>Settings File</h2>
-
-    <p>
-      For repeated runs, store your parameters in a <code>key=value</code> file
-      instead of typing long command lines. Pass it with <code>--settings</code>.
-      Any flag you also pass on the command line overrides the file value.
-    </p>
-
-<pre><code>input-files=/data/R1.fastq.gz /data/R2.fastq.gz
-output-folder=results/run_1
+<section id="usage">
+<h3>Running MCAAT</h3>
+<h4>Analysis of reads</h4>
+<p>MCAAT accepts one or two files in FASTA or FASTQ format, uncompressed or compressed with gzip. Paths must not contain spaces.</p>
+<pre tabindex="0"><code>mcaat --input-files reads_R1.fastq.gz reads_R2.fastq.gz \
+      --output-folder results --ram 64G --threads 16</code></pre>
+<p>For single-end or merged reads, give one file. With two files, the reads of both contribute to the graph; pairing information is not used for array detection.</p>
+<p>A damaged gzip file is currently not reported as an error. Verify compressed input with <code>gzip -t</code> before the analysis.</p>
+<h4>Analysis of an existing graph</h4>
+<p>Graph construction can be skipped if a graph is available. To keep the graph of a run, set <code>--autoclean false</code>. It can then be analysed again with other detection parameters:</p>
+<pre tabindex="0"><code>mcaat --input-files reads.fastq.gz --output-folder run1 --autoclean false
+mcaat --graph run1/graph --output-folder run2 --threshold-multiplicity 10</code></pre>
+<p><code>--graph</code> takes either the folder that contains <code>graph.sdbg_info</code> or the path prefix of the graph files. The files of an existing graph are never modified or removed.</p>
+<h4>Settings file</h4>
+<p>Parameters can be stored in a text file with one <code>key=value</code> pair per line and passed with <code>--settings</code>. Options on the command line take precedence. Text after <code>#</code> or <code>//</code> is ignored.</p>
+<pre tabindex="0"><code># run.conf
+input-files=/data/R1.fastq.gz /data/R2.fastq.gz
+output-folder=results/run1
 ram=128G
 threads=26
-threshold-multiplicity=15
-low-abundance=false
-autoclean=true</code></pre>
+threshold-multiplicity=20
+autoclean=false</code></pre>
+<pre tabindex="0"><code>mcaat --settings run.conf</code></pre>
+<p>Keys correspond to the option names without the leading dashes, with one exception: the length limits are named <code>spacer-min-length</code>, <code>spacer-max-length</code>, <code>repeat-min-length</code> and <code>repeat-max-length</code>. An unknown key produces a warning.</p>
+<h4>Exit status</h4>
+<p>The program returns 0 on success and 1 if an option is unknown or a value is invalid. Settings are checked before any file is written.</p>
+</section>
 
-<pre><code>mcaat --settings run.conf</code></pre>
+<section id="parameters">
+<h3>Parameters</h3>
+<div class="table"><table>
+<caption>Input, output and execution. Either <code>--input-files</code> or <code>--graph</code> is required.</caption>
+<thead><tr><th>Option</th><th>Default</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>--input-files</code></td><td>none</td><td>One or two read files</td></tr>
+<tr><td><code>--graph</code></td><td>none</td><td>Folder or path prefix of an existing graph</td></tr>
+<tr><td><code>--output-folder</code></td><td>new folder</td><td>Folder for the results. By default <code>mcaat_run_</code> followed by date and time</td></tr>
+<tr><td><code>--settings</code></td><td>none</td><td>Settings file</td></tr>
+<tr><td><code>--ram</code></td><td>95% of system memory</td><td>Memory limit for graph construction, at least <code>1G</code>. Suffixes: <code>B</code>, <code>K</code>, <code>M</code>, <code>G</code></td></tr>
+<tr><td><code>--threads</code></td><td>all but two</td><td>Number of threads. Does not affect the results</td></tr>
+<tr><td><code>--autoclean</code></td><td>true</td><td>Remove the intermediate files created by the run</td></tr>
+<tr><td><code>--benchmark</code></td><td>none</td><td>File with expected sequences. The path is recorded in <code>parameters.json</code>; no comparison is performed yet</td></tr>
+<tr><td><code>--help</code></td><td></td><td>Show all options</td></tr>
+</tbody></table></div>
 
-    <p><code>input-files</code> accepts one or two paths separated by spaces, commas, or semicolons.</p>
-  </section>
+<div class="table"><table>
+<caption>Array detection. Lengths are in base pairs.</caption>
+<thead><tr><th>Option</th><th>Default</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>--cycle-min-length</code></td><td>46</td><td>Lower limit of the combined length of repeat and spacer. Cycles must be longer than this value</td></tr>
+<tr><td><code>--cycle-max-length</code></td><td>100</td><td>Upper limit of the combined length of repeat and spacer</td></tr>
+<tr><td><code>--threshold-multiplicity</code></td><td>20</td><td>A start node must occur more often than this value</td></tr>
+<tr><td><code>--low-abundance</code></td><td>false</td><td>Keep edges that were observed only once</td></tr>
+<tr><td><code>--min-repeat-len</code></td><td>23</td><td>Minimum length of the consensus repeat</td></tr>
+<tr><td><code>--max-repeat-len</code></td><td>55</td><td>Maximum length of the consensus repeat</td></tr>
+<tr><td><code>--min-spacer-len</code></td><td>23</td><td>Minimum spacer length. Applied before repeat bases at the end of the spacer are trimmed</td></tr>
+<tr><td><code>--max-spacer-len</code></td><td>50</td><td>Maximum spacer length</td></tr>
+</tbody></table></div>
 
+<h4>When to change a value</h4>
+<p><strong>Start-node multiplicity.</strong> The repeat occurs once per spacer unit, so its multiplicity is approximately the sequencing depth of the organism multiplied by the number of repeats in the array. With the default of 20, a short array in an organism of low depth may not be considered. A lower value increases sensitivity, at the cost of longer run time and more candidates that are not CRISPR arrays.</p>
+<p><strong>Low-abundance mode.</strong> Most edges observed once result from sequencing errors. Retaining them can recover spacers at a depth of about 3–5×, but in simulated reads with sequencing errors it also increased the number of false spacers considerably. Use this mode for targeted analyses, and verify the additional spacers.</p>
+<p><strong>Cycle length.</strong> If longer repeats or spacers are expected, increase <code>--cycle-max-length</code> together with the corresponding repeat or spacer limit. A repeat of 40 bp with spacers of 65 bp, for example, exceeds the default maximum of 100.</p>
+</section>
 
-  <!-- ── Output ────────────────────────────────── -->
-  <section id="output">
-    <h2>Reading the Output</h2>
+<section id="output">
+<h3>Output</h3>
+<div class="table"><table>
+<caption>Files in the output folder.</caption>
+<thead><tr><th>File</th><th>Kept</th><th>Content</th></tr></thead>
+<tbody>
+<tr><td><code>CRISPR_Arrays_1.txt</code></td><td>always</td><td>Detected arrays. Long results continue in files numbered 2, 3 and so on</td></tr>
+<tr><td><code>parameters.json</code></td><td>always</td><td>Parameters of the run</td></tr>
+<tr><td><code>cycles.txt</code></td><td><code>--autoclean false</code></td><td>Enumerated cycles, one per line, as a sequence of 23-mers</td></tr>
+<tr><td><code>graph/</code></td><td><code>--autoclean false</code></td><td>Succinct de Bruijn graph</td></tr>
+</tbody></table></div>
+<p>If no spacers are found, no array file is written and the program reports “No spacers found”.</p>
 
-    <div class="tree">
-      <span class="dir">results/</span><br>
-      ├── CRISPR_Arrays_1.txt &nbsp;<span class="comment">← your results are here</span><br>
-      ├── <span class="dir">graph/</span> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="comment">← succinct de Bruijn graph files</span><br>
-      └── <span class="dir">cycles/</span> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="comment">← raw cycle data, not needed for typical use</span>
-    </div>
+<h4>Format of the array file</h4>
+<p>The following output was obtained from simulated reads (150 bp, 40× depth, no sequencing errors) of a sequence with one array of six spacers.</p>
+<pre tabindex="0"><code># MCAAT — CRISPR Array Output
+# Generated : 2026-12-26 23:07:03
+# Arrays    : 2
+# Spacers   : 12
 
-    <p style="margin-top: 1rem;">
-      If many arrays are detected, output is split into numbered files:
-      <code>CRISPR_Arrays_1.txt</code>, <code>CRISPR_Arrays_2.txt</code>, etc.
-      The header of each file tells you the total count.
-    </p>
+&gt;Array_1  spacers=6
+GTTTTAGAGCTATGCTGTTTTGAATGGTCCCAAAAC
+        ------------------------------------	GCACGAAACTTGTTGGCCCAGTGTGAATCG
+        ------------------------------------	GCTAAAGACAATTACATAACATACACGTCA
+        ------------------------------------	CCTTTACTTGCTGTGTCCACCCCATCGGAC
+        ------------------------------------	CTTAAGGGTTAAGTAAGTGTGATGCATACG
+        ------------------------------------	TCGGGTAATTTTGACAGGTCACGCAGAGGC
+        ------------------------------------	TGGCATTTTTATTACACTCAGAAACAGAAC
 
-    <h3>Structure of an array block</h3>
+&gt;Array_2  spacers=6
+GTTTTGGGACCATTCAAAACAGCATAGCTCTAAAAC
+        ------------------------------------	GCCTCTGCGTGACCTGTCAAAATTACCCGA
+        ...</code></pre>
+<p>The header gives the total number of arrays and spacers. Each array begins with its identifier and number of spacers, followed by the consensus repeat. Each further line contains, separated by a tab, the repeat found with the spacer and the spacer sequence. Dashes indicate that this repeat is identical to the consensus.</p>
+<p class="note"><strong>Before counting arrays:</strong> an array usually appears twice, once for each strand. Here, <code>Array_2</code> is the reverse complement of <code>Array_1</code>. The spacers are not listed in their genomic order. See <a href="#interpretation">Limitations</a>.</p>
+</section>
 
-<pre><code>&gt;Array_1  spacers=8
-ATCGATCGATCGATCGATCGATCG
-        --------------------    AACCCGGTTAATCGATCGTTTCGAGC
-        --------------------    TTGGCCAATCGATCGATCAAAACGGG
-        ATCGATCGATCGATCTATCG    GGAATTCCAATCGATCGAATACCCAC</code></pre>
+<section id="further">
+<h3>Further commands</h3>
+<p>Both commands require the array files and the graph of the same data set, so the preceding run must use <code>--autoclean false</code>. They are under development, and their results should be verified independently.</p>
+<h4>Detection of Cas genes</h4>
+<pre tabindex="0"><code>mcaat detect-cas-genes --arrays run1 --graph run1/graph \
+      --profiles-dir CasFinder/profiles --rules-csv docs/_rules.csv</code></pre>
+<p>The command searches the graph around each array for Cas genes with profile hidden Markov models and assigns a subtype. The profiles (<code>*.hmm</code>) are not part of MCAAT; the profiles of CasFinder can be used. The classification rules are supplied in <code>docs/_rules.csv</code>. Results are written to <code>CAS_Systems_1.txt</code> in <code>run1/cas_detection</code>, or in the folder given with <code>--output-folder</code>.</p>
+<p>A configuration file (<code>--config</code>) can set <code>min-normalized-score</code> (default 0.15), <code>beam-width</code> (50) and <code>sensitivity</code> (false). The sensitivity mode replaces the first two with its own values. The keys <code>intergenic-min</code>, <code>intergenic-max</code>, <code>max-cassette-bp</code> and <code>max-genes</code> are accepted but have no effect at present.</p>
+<h4>Extraction of protospacer regions</h4>
+<pre tabindex="0"><code>mcaat phage-curate --arrays run1 --graph run1/graph --output run1/phage</code></pre>
+<p>The command searches for occurrences of the spacers outside the arrays and extends them in both directions through the graph. Sequences of more than 500 and up to 2,500 bp are written to <code>ContiguousPaths.fasta</code>. The width of the search is set with <code>--beam-width</code> (default 50).</p>
+</section>
+</section>
 
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Element</th><th>What it means</th></tr></thead>
-        <tbody>
-          <tr>
-            <td><code>&gt;Array_1  spacers=8</code></td>
-            <td>Array identifier. The spacer count is a rough proxy for how long this organism has been exposed to phage — more spacers means more recorded encounters.</td>
-          </tr>
-          <tr>
-            <td>First sequence line</td>
-            <td>The consensus repeat sequence for this array. All spacers in one array share the same repeat, which is how MCAAT groups them.</td>
-          </tr>
-          <tr>
-            <td>Left column (dashes or sequence)</td>
-            <td>
-              The repeat variant for this spacer row.
-              Dashes mean it matches the consensus exactly.
-              A sequence here means this particular repeat copy differs slightly — this is normal and expected at the leader end of an array, where newly acquired spacers sit.
-            </td>
-          </tr>
-          <tr>
-            <td>Right column</td>
-            <td>The spacer sequence itself. Each spacer represents one acquired target — typically a phage or mobile element sequence.</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
+<section class="part" id="details">
+<h2>Details</h2>
+<p class="lead">How MCAAT works, how well it performs, and what to consider when interpreting the results.</p>
+<ul class="jump" aria-label="Details: sections"><li><a href="#introduction">Introduction</a></li><li><a href="#method">Method</a></li><li><a href="#results">Results</a></li><li><a href="#interpretation">Limitations</a></li><li><a href="#resources">Memory and threads</a></li><li><a href="#reproducibility">Reproducibility</a></li><li><a href="#citation">Citation and licence</a></li><li><a href="#references">References</a></li></ul>
 
+<section id="introduction">
+<h3>Introduction</h3>
+<p>CRISPR arrays consist of short direct repeats separated by spacers of similar length. Repetitive regions are difficult to assemble from short reads, so arrays can be fragmented or lost in metagenomic assemblies. MCAAT avoids the assembly step and searches for arrays directly in the de Bruijn graph of the reads. The approach and its evaluation on synthetic and real metagenomes are described by Talibli and Voß [1].</p>
+<p>The program takes one or two read files, or a graph from an earlier run, and writes a text file with the detected arrays. Two further commands search the same graph for Cas genes and for sequences around protospacers (see <a href="#further">Further commands</a>).</p>
+</section>
 
-  <!-- ── Next Steps ─────────────────────────────── -->
-  <section id="next-steps">
-    <h2>Next Steps</h2>
+<section id="method">
+<h3>Method</h3>
+<p>In a de Bruijn graph, all copies of a repeat collapse into one path. Each spacer forms a separate path from the end of the repeat back to its beginning. An array therefore appears as a <em>multicycle</em>: several cycles that share the repeat path (<a href="#fig1">Figure 1</a>). The number of nodes in one cycle equals the combined length of one repeat and one spacer.</p>
 
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Goal</th><th>How</th></tr></thead>
-        <tbody>
-          <tr>
-            <td>Identify what the spacers target</td>
-            <td>BLAST each spacer against viral databases (e.g. NCBI nr, IMG/VR, PHASTER). A hit tells you what phage or MGE this organism has been exposed to.</td>
-          </tr>
-          <tr>
-            <td>Find the PAM site</td>
-            <td>Map spacers back to your reads or a reference genome to locate the protospacer. The flanking sequence at the 3′ end is the PAM.</td>
-          </tr>
-          <tr>
-            <td>Classify the CRISPR system type</td>
-            <td>Use the repeat sequence as input to CRISPRdb or CasFinder to identify the Cas subtype (I, II, III, etc.).</td>
-          </tr>
-          <tr>
-            <td>Re-run with adjusted sensitivity</td>
-            <td>See <a href="#reuse">Reusing the Graph</a> — rebuild only the cycle detection, not the graph.</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
+<figure id="fig1">
+<svg viewBox="0 0 720 370" role="img" aria-labelledby="f1t f1d" font-family="system-ui, Segoe UI, Arial, sans-serif" font-size="14">
+  <title id="f1t">A CRISPR array and the corresponding multicycle</title>
+  <desc id="f1d">Panel A shows five repeats separated by four spacers. Panel B shows one repeat path in the graph, with four spacer paths leading from its end back to its beginning.</desc>
+  <defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#575d66"/></marker></defs>
+  <text x="8" y="37" font-weight="600" fill="#1b1d21">A</text>
+  <path d="M40 32H680" stroke="#575d66" stroke-width="1.5"/>
+  <g fill="#1f4e79"><rect x="90" y="22" width="60" height="20"/><rect x="210" y="22" width="60" height="20"/><rect x="330" y="22" width="60" height="20"/><rect x="450" y="22" width="60" height="20"/><rect x="570" y="22" width="60" height="20"/></g>
+  <g fill="#fff" text-anchor="middle"><text x="120" y="37">R</text><text x="240" y="37">R</text><text x="360" y="37">R</text><text x="480" y="37">R</text><text x="600" y="37">R</text></g>
+  <g fill="#1b1d21" text-anchor="middle"><text x="180" y="22">S1</text><text x="300" y="22">S2</text><text x="420" y="22">S3</text><text x="540" y="22">S4</text></g>
+  <text x="8" y="105" font-weight="600" fill="#1b1d21">B</text>
+  <g fill="none" stroke="#575d66" stroke-width="1.5">
+    <path d="M70 220H254" marker-end="url(#ar)"/><path d="M460 220H650" marker-end="url(#ar)"/>
+    <g marker-end="url(#ar)">
+      <path d="M460 214C560 150 160 150 258 213"/><path d="M460 214C660 70 60 70 258 213"/>
+      <path d="M460 226C560 290 160 290 258 227"/><path d="M460 226C660 370 60 370 258 227"/>
+    </g>
+  </g>
+  <rect x="260" y="210" width="200" height="20" fill="#1f4e79"/>
+  <text x="360" y="225" text-anchor="middle" fill="#fff">repeat path</text>
+  <g fill="#1b1d21" text-anchor="middle"><text x="360" y="98">S1</text><text x="360" y="158">S2</text><text x="360" y="293">S3</text><text x="360" y="353">S4</text></g>
+  <g fill="#575d66" text-anchor="middle"><text x="125" y="210">upstream</text><text x="595" y="210">downstream</text></g>
+</svg>
+<figcaption><b>Figure 1.</b> (A) An array with repeats (R) and four spacers (S1–S4). (B) The same array in the de Bruijn graph. The repeats collapse into one path, and each spacer closes one cycle.</figcaption>
+</figure>
 
+<p>A run consists of the following steps.</p>
+<ol>
+  <li><strong>Graph construction.</strong> A succinct de Bruijn graph [2] with <i>k</i> = 23 is built from the reads with components of MEGAHIT [3]. The graph contains both strands.</li>
+  <li><strong>Filtering.</strong> Edges observed only once are removed, unless <code>--low-abundance true</code> is set. Dead ends are then pruned.</li>
+  <li><strong>Selection of start nodes.</strong> A node is a candidate if it has at least two incoming edges, its multiplicity exceeds <code>--threshold-multiplicity</code>, and it can reach itself within the maximum cycle length.</li>
+  <li><strong>Cycle enumeration.</strong> Cycles through each start node are enumerated within the permitted length. Neighbouring nodes more than about 500 times rarer than the start node are ignored.</li>
+  <li><strong>Array reconstruction.</strong> Cycles with a common 23-mer are grouped. Their shared prefix defines the repeat, and the remainder defines the spacer. Spacers that share a 23-mer are merged, and the longest is kept. The consensus repeat is computed with partial order alignment (SPOA [4]).</li>
+  <li><strong>Final filters.</strong> An array is reported if it has at least two spacers before final duplicate removal, its repeat length lies within the permitted range, and its median spacer length is at least half the repeat length.</li>
+</ol>
+</section>
 
-  <!-- ── Citation ──────────────────────────────── -->
-  <section id="citation">
-    <h2>Citation</h2>
-    <div class="note">
-      <a href="https://academic.oup.com/microlife/article/doi/10.1093/femsml/uqaf016/8205558">
-        https://academic.oup.com/microlife/article/doi/10.1093/femsml/uqaf016/8205558
-      </a>
-    </div>
-  </section>
+<section id="results">
+<h3>Results</h3>
+<p>Talibli and Voß [1] evaluated MCAAT on bacterial genome sequences and on synthetic and real metagenomes. They report that it reliably predicts CRISPR arrays in genome sequences, and that it outperforms assembly-based workflows and other assembly-free methods on metagenomes. The data and comparisons are given in the publication.</p>
+<p>The example under <a href="#output">Output</a> is a small functional check, not a benchmark: all six simulated spacers were recovered, on both strands.</p>
+</section>
 
+<section id="interpretation">
+<h3>Limitations</h3>
+<p>The following properties of the output should be considered before further analysis.</p>
+<ul>
+  <li><strong>Both strands are reported.</strong> The graph contains both strands, so an array usually appears twice, once as the reverse complement. The totals in the file header count both. Combine reverse-complementary arrays before counting.</li>
+  <li><strong>The spacer order is not the genomic order.</strong> It must not be used to infer the order of acquisition or the position of the leader.</li>
+  <li><strong>Arrays with the same repeat can be merged.</strong> Arrays are defined by their repeat. Loci or strains that share a repeat may be reported as one array.</li>
+  <li><strong>Similar spacers are merged.</strong> Of several spacers that share a 23-mer, only the longest is kept. Variants that differ near one end can therefore be lost.</li>
+  <li><strong>Large arrays can be missed.</strong> If 500 cycles are reached for a start node, the cycles found up to that point are discarded.</li>
+  <li><strong>Repeats shorter than 23 bp are not detected</strong>, because the graph uses <i>k</i> = 23.</li>
+  <li><strong>Other repetitive sequences can produce similar cycles.</strong> A reported array is a candidate. Evidence such as adjacent <i>cas</i> genes, similarity to known repeats, or spacer matches to viruses and plasmids supports the prediction.</li>
+</ul>
+<p>Established resources for this purpose include CRISPRCasFinder [5] for repeats and <i>cas</i> genes in assembled sequences, and sequence searches of the spacers against viral and plasmid databases. The position of the protospacer-adjacent motif relative to the protospacer depends on the CRISPR type.</p>
+</section>
 
-  <footer>
-    <a href="https://github.com/RNABioInfo/mcaat/issues">Please write an issue on our GitHub page if any problems occur.</a>
-    &nbsp;·&nbsp;
-    <a href="https://github.com/RNABioInfo/mcaat">GitHub</a>
-    &nbsp;·&nbsp;
-    <a href="https://hub.docker.com/r/feeka94/mcaat">Docker Hub</a>
-    &nbsp;·&nbsp;
-    GPL-3.0
-  </footer>
+<section id="resources">
+<h3>Memory and threads</h3>
+<p><strong>Memory.</strong> <code>--ram</code> limits graph construction only. During the cycle search, the program holds the graph and one additional bit per graph node and thread. For a graph with 10<sup>9</sup> nodes, this amounts to about 125 MB per thread. If memory is limiting, reduce <code>--threads</code>.</p>
+<p><strong>Threads.</strong> The default uses almost all threads of the machine. On shared systems, set <code>--threads</code> and <code>--ram</code> to the allocated resources. Values above those of the machine are rejected.</p>
+<p><strong>Storage.</strong> The graph is written to the output folder during the run, including when <code>--autoclean true</code> removes it afterwards.</p>
+</section>
 
+<section id="reproducibility">
+<h3>Reproducibility</h3>
+<p>For the same executable, input and detection parameters, the arrays do not depend on the number of threads. For a publication, record the following:</p>
+<ul>
+  <li>the version of the source code, as given by <code>git rev-parse HEAD</code>, or the Docker image tag;</li>
+  <li>the file <code>parameters.json</code>;</li>
+  <li>the read files and all preprocessing steps.</li>
+</ul>
+<p class="note"><strong>Results of earlier versions.</strong> In versions before December 2026, including release 1.0.0, runs with more than one thread could miss spacers or report false ones, and <code>phage-curate</code> could return missing or incorrect sequences. Such analyses should be repeated.</p>
+</section>
+
+<section id="citation">
+<h3>Citation and licence</h3>
+<p>If MCAAT contributes to published work, please cite reference [1]:</p>
+<pre tabindex="0"><code>@article{Talibli2025MCAAT,
+  author  = {Talibli, Fikrat and Vo{\ss}, Bj{\"o}rn},
+  title   = {Metagenomic {CRISPR} Array Analysis Tool: a novel graph-based
+             approach to finding {CRISPR} arrays in metagenomic datasets},
+  journal = {microLife},
+  volume  = {6},
+  pages   = {uqaf016},
+  year    = {2025},
+  doi     = {10.1093/femsml/uqaf016}
+}</code></pre>
+<p>MCAAT is distributed under the GNU General Public License, version 3. Please report errors and questions through the <a href="https://github.com/RNABioInfo/mcaat/issues">issue tracker</a>, and include the command, the program output and <code>parameters.json</code>.</p>
+</section>
+
+<section id="references">
+<h3>References</h3>
+<ol class="refs">
+  <li>Talibli F, Voß B (2025). Metagenomic CRISPR Array Analysis Tool: a novel graph-based approach to finding CRISPR arrays in metagenomic datasets. <i>microLife</i> 6: uqaf016. <a href="https://doi.org/10.1093/femsml/uqaf016">doi:10.1093/femsml/uqaf016</a></li>
+  <li>Bowe A, Onodera T, Sadakane K, Shibuya T (2012). Succinct de Bruijn graphs. <i>Algorithms in Bioinformatics</i>, 225–235. <a href="https://doi.org/10.1007/978-3-642-33122-0_18">doi:10.1007/978-3-642-33122-0_18</a></li>
+  <li>Li D, Liu C-M, Luo R, Sadakane K, Lam T-W (2015). MEGAHIT: an ultra-fast single-node solution for large and complex metagenomics assembly via succinct de Bruijn graph. <i>Bioinformatics</i> 31(10): 1674–1676. <a href="https://doi.org/10.1093/bioinformatics/btv033">doi:10.1093/bioinformatics/btv033</a></li>
+  <li>Vaser R, Sović I, Nagarajan N, Šikić M (2017). Fast and accurate de novo genome assembly from long uncorrected reads. <i>Genome Research</i> 27(5): 737–746. <a href="https://doi.org/10.1101/gr.214270.116">doi:10.1101/gr.214270.116</a></li>
+  <li>Couvin D, Bernheim A, Toffano-Nioche C, et al. (2018). CRISPRCasFinder, an update of CRISRFinder, includes a portable version, enhanced performance and integrates search for Cas proteins. <i>Nucleic Acids Research</i> 46(W1): W246–W251. <a href="https://doi.org/10.1093/nar/gky425">doi:10.1093/nar/gky425</a></li>
+</ol>
+</section>
+</section>
+
+<footer>Last revised 26 December 2026. <a href="https://github.com/RNABioInfo/mcaat/issues">Report a problem</a></footer>
 </main>
-
-<script>
-  const sections = document.querySelectorAll("section[id]");
-  const links    = document.querySelectorAll("nav a");
-  const observer = new IntersectionObserver(entries => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting) {
-        links.forEach(l => l.classList.remove("active"));
-        const a = document.querySelector(`nav a[href="#${entry.target.id}"]`);
-        if (a) a.classList.add("active");
-      }
-    });
-  }, { rootMargin: "-25% 0px -65% 0px" });
-  sections.forEach(s => observer.observe(s));
-</script>
-
 </body>
 </html>
