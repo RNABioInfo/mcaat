@@ -6,12 +6,12 @@ Open an [issue](https://github.com/RNABioInfo/mcaat/issues) with the command lin
 
 ## Build and test
 
-You need CMake 3.20 or later (3.16 is enough without the tests), a C++17 compiler with OpenMP, and zlib. The first configuration downloads GoogleTest and fmt.
+You need CMake 3.20 or later (3.16 is enough without the tests), a C++17 compiler with OpenMP, zlib and bzip2 (`sudo apt-get install zlib1g-dev libbz2-dev`). The first configuration downloads GoogleTest and fmt.
 
 ```bash
 git clone --recurse-submodules https://github.com/RNABioInfo/mcaat.git
 cd mcaat
-cmake -S . -B build-test -DMCAAT_BUILD_TESTS=ON
+cmake -S . -B build-test -DCMAKE_BUILD_TYPE=Release -DMCAAT_BUILD_TESTS=ON
 cmake --build build-test -j
 ctest --test-dir build-test --output-on-failure
 ```

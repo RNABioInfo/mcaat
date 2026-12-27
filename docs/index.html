@@ -126,7 +126,7 @@ cmake --build build -j 8
 <section id="installation">
 <h3>Installation</h3>
 <h4>From source</h4>
-<p>MCAAT is developed for Linux. Compilation requires Git, CMake 3.16 or later, a C++17 compiler with OpenMP, and zlib.</p>
+<p>MCAAT is developed for Linux. Compilation requires Git, CMake 3.16 or later, a C++17 compiler with OpenMP, and the development files of zlib and bzip2 (on Debian and Ubuntu <code>zlib1g-dev</code> and <code>libbz2-dev</code>).</p>
 <pre tabindex="0"><code>git clone --recurse-submodules https://github.com/RNABioInfo/mcaat.git
 cd mcaat
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

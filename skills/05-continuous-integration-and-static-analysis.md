@@ -40,5 +40,5 @@ Still missing: end-to-end tests, Clang, a Debug build, and clang-tidy in the wor
 
 **Status 2026-12-27**, change: rewrite of all modules to the standard in skill 07. Ticked = proven for this change. Reset the boxes for the next change.
 
-- [ ] All checks pass locally before pushing. *Build, tests, clang-format and the naming rules of clang-tidy pass. Doxygen builds without warnings. Open: `ci.yml` has not run on GitHub yet.*
+- [ ] All checks pass locally before pushing. *Build, tests, clang-format and the naming rules of clang-tidy pass. Doxygen builds without warnings. Open: the test job of `ci.yml` has not passed on GitHub yet.*
 - [ ] A suppression has a comment with the reason. *Not applicable: this change adds none.*

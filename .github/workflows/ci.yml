@@ -42,10 +42,10 @@ jobs:
     - name: Install the libraries
       run: |
         sudo apt-get update
-        sudo apt-get install -y cmake g++ zlib1g-dev
+        sudo apt-get install -y cmake g++ zlib1g-dev libbz2-dev
     - name: Build
       run: |
-        cmake -S . -B build-test -DMCAAT_BUILD_TESTS=ON -DSANITIZER=${{ matrix.sanitizer }}
+        cmake -S . -B build-test -DCMAKE_BUILD_TYPE=Release -DMCAAT_BUILD_TESTS=ON -DSANITIZER=${{ matrix.sanitizer }}
         cmake --build build-test -j 4
     - name: Unit tests
       run: ctest --test-dir build-test --output-on-failure -j 4

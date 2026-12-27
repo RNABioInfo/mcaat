@@ -39,6 +39,7 @@ sudo apt-get install -y \
   git \
   gettext \
   zlib1g-dev \
+  libbz2-dev \
   libomp-dev \
   libpthread-stubs0-dev
 

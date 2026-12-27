@@ -54,7 +54,7 @@ src/graph/graph_builder.cpp   →   unit_test/graph/graph_builder_test.cpp
 ## Commands
 
 ```bash
-cmake -S . -B build-test -DMCAAT_BUILD_TESTS=ON
+cmake -S . -B build-test -DCMAKE_BUILD_TYPE=Release -DMCAAT_BUILD_TESTS=ON
 cmake --build build-test -j
 ctest --test-dir build-test --output-on-failure
 ```

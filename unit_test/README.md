@@ -4,7 +4,7 @@ The folders mirror `src/`: `unit_test/<module>/<file>_test.cpp` tests `src/<modu
 `diagnostics/` tests `tools/diagnostics/`. `support/` holds shared helpers. The rules are in [skills/04-testing.md](../skills/04-testing.md).
 
 ```bash
-cmake -S . -B build-test -DMCAAT_BUILD_TESTS=ON
+cmake -S . -B build-test -DCMAKE_BUILD_TYPE=Release -DMCAAT_BUILD_TESTS=ON
 cmake --build build-test -j
 ctest --test-dir build-test --output-on-failure -j4
 ```

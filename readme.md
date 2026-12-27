@@ -19,7 +19,7 @@ Outperforms assembly-based workflows and other assembly-free CRISPR detectors on
 
 ## Requirements
 
-- CMake ≥ 3.16, C++17, zlib, OpenMP
+- CMake ≥ 3.16, C++17, OpenMP, zlib, bzip2 (`sudo apt-get install zlib1g-dev libbz2-dev`)
 - Docker (recommended for production use)
 
 ## Build
@@ -181,7 +181,7 @@ libs/            third-party code (submodules)
 | `protospacers` | protospacer and phage sequences |
 
 ```bash
-cmake -S . -B build-test -DMCAAT_BUILD_TESTS=ON
+cmake -S . -B build-test -DCMAKE_BUILD_TYPE=Release -DMCAAT_BUILD_TESTS=ON
 cmake --build build-test -j
 ctest --test-dir build-test --output-on-failure
 ```
