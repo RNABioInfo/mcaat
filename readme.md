@@ -13,9 +13,9 @@
 
 
 ****
-Finds CRISPR arrays in raw, un-assembled metagenomic reads. Builds a succinct de Bruijn graph and detects multicycles - the structural signature of CRISPR repeat-spacer arrays - without any prior assembly step.
+MCAAT finds CRISPR arrays directly in metagenomic reads. You do not need to assemble the reads first. It builds a de Bruijn graph from the reads and looks for the cycles that CRISPR arrays form in it.
 
-Outperforms assembly-based workflows and other assembly-free CRISPR detectors on synthetic and real metagenomes.
+In our [publication](https://academic.oup.com/microlife/article/doi/10.1093/femsml/uqaf016/8205558), MCAAT found CRISPR arrays in synthetic and real metagenomes better than assembly-based workflows and other assembly-free tools.
 
 ## Requirements
 
@@ -32,13 +32,13 @@ chmod +x ./install.sh
 ./install.sh
 ```
 
-The `mcaat` binary will be at `build/mcaat`.
+The program is then in `build/mcaat`.
 
 Optional flags:
 
 ```bash
-./install.sh --install   # also installs to system
-./install.sh --clean     # clean build artifacts
+./install.sh --install   # also copy mcaat to /usr/local/bin
+./install.sh --clean     # delete the build folder
 ```
 
 ### Build options
@@ -53,7 +53,7 @@ Optional flags:
 ### Docker
 
 > [!NOTE]
-> A pre-built image is available on [Docker Hub](https://hub.docker.com/r/feeka94/mcaat) — no manual dependency setup required.
+> You can also download a ready image from [Docker Hub](https://hub.docker.com/r/feeka94/mcaat).
 > ```bash
 > docker pull feeka94/mcaat:1.0.0
 > ```
@@ -66,48 +66,48 @@ docker run --rm -v $(pwd):/data mcaat \
   --output-folder /data/results
 ```
 
-The image is based on `debian:bookworm-slim` and ships only the `mcaat` binary and runtime libs (`libomp5`, `zlib1g`).
+The image is based on `debian:bookworm-slim` and contains `mcaat` and the libraries it needs.
 
 ## Usage
 
-Detailed usage of the tool is outlined: [rnabioinfo.github.io/mcaat](https://rnabioinfo.github.io/mcaat/)
+The full manual is at [rnabioinfo.github.io/mcaat](https://rnabioinfo.github.io/mcaat/).
 
-Exactly one input source is required — either raw reads or a pre-built graph:
+MCAAT takes sequencing reads or an existing graph as input:
 
 ```bash
-# From reads (builds the graph internally)
+# Reads
 mcaat --input-files <file1> [file2] [options]
 
-# From a pre-built graph (skips graph construction)
+# Existing graph
 mcaat --graph <path> [options]
 ```
 
-**Required (one of):**
+**Input:**
 
 | Flag | Description |
 |---|---|
-| `--input-files <file1> [file2]` | One or two FASTA/FASTQ files — plain or gzipped. One file = single-end, two = paired-end |
-| `--graph <path>` | Pre-built SDBG graph directory (or file prefix) from a previous run (skips graph construction) |
+| `--input-files <file1> [file2]` | One or two FASTA or FASTQ files, plain or gzipped. Give two files for paired-end reads |
+| `--graph <path>` | Folder of a graph from an earlier run, or the path prefix of its files |
 
-**Optional:**
+**Options:**
 
 | Flag | Default | Description |
 |---|---|---|
-| `--output-folder <path>` | `mcaat_run_YYYY-MM-DD_HH-MM-SS/` | Output directory |
+| `--output-folder <path>` | `mcaat_run_YYYY-MM-DD_HH-MM-SS/` | Folder for the results |
 | `--ram <amount>` | 95% of system RAM | Memory limit for graph construction, at least `1G`. Units: `B`, `K`, `M`, `G` (e.g. `--ram 8G`) |
-| `--threads <num>`, `--thread <num>` | CPU threads − 2 | Thread count. It changes the speed, not the results |
+| `--threads <num>`, `--thread <num>` | CPU threads minus 2 | Number of threads. Does not affect the results |
 | `--cycle-max-length <int>` | `100` | Maximum cycle length to search |
 | `--cycle-min-length <int>` | `46` | Minimum cycle length to search |
-| `--threshold-multiplicity <int>` | `20` | Min edge multiplicity for cycle start nodes |
-| `--low-abundance <true\|false>` | `false` | Keep k-mers that were seen only once. Finds more spacers at very low coverage, but more false ones in reads with sequencing errors |
+| `--threshold-multiplicity <int>` | `20` | A search starts only at k-mers that occur more often than this |
+| `--low-abundance <true\|false>` | `false` | Keep k-mers that were seen only once. Finds more spacers at very low coverage, but also more false ones in reads with sequencing errors |
 | `--min-spacer-len <int>`, `--max-spacer-len <int>` | `23`, `50` | Spacer length range |
 | `--min-repeat-len <int>`, `--max-repeat-len <int>` | `23`, `55` | Repeat length range |
-| `--benchmark <file>` | — | File with expected sequences. The path is stored in `parameters.json`, but the comparison is not connected yet |
+| `--benchmark <file>` | none | File with expected sequences. MCAAT only saves the path in `parameters.json`; it does not compare anything yet |
 | `--autoclean <true\|false>` | `true` | Remove the intermediate graph and cycle files that this run created. Files that existed before are kept. Set to `false` to keep everything |
-| `--settings <path>` | — | Key=value settings file (CLI flags override it) |
-| `--help`, `-h` | — | Show usage and exit |
+| `--settings <path>` | none | Settings file, see below |
+| `--help`, `-h` | | Show all options |
 
-Unknown options and invalid values stop the program with exit code 1 before anything is written.
+If an option is unknown or a value is invalid, MCAAT stops with exit code 1 and writes nothing.
 
 ## Output
 
@@ -119,7 +119,7 @@ Unknown options and invalid values stop the program with exit code 1 before anyt
 └── cycles.txt           # raw cycles, one per line (only with --autoclean false)
 ```
 
-Each `CRISPR_Arrays_N.txt` file has a short header followed by one block per array:
+Each `CRISPR_Arrays_N.txt` file starts with a short header. Then the arrays follow:
 
 ```
 # MCAAT — CRISPR Array Output
@@ -127,20 +127,20 @@ Each `CRISPR_Arrays_N.txt` file has a short header followed by one block per arr
 # Arrays    : 42
 # Spacers   : 312
 
->Array_1  spacers=8
+>Array_1  spacers=3
 ATCGATCGATCGATCGATCGATCG
-        --------------------    AACCCGGTTAATCGATCGTTTCGAGC
-        --------------------    TTGGCCAATCGATCGATCAAAACGGG
-        ATCGATCGATCGATCTATCG    GGAATTCCAATCGATCGAATACCCAC   ← repeat variant
+        ------------------------	AACCCGGTTAATCGATCGTTTCGAGC
+        ------------------------	TTGGCCAATCGATCGATCAAAACGGG
+        ------------------------	GGAATTCCAATCGATCGAATACCCAC
 ```
 
-The graph contains both strands, so an array usually appears twice, once as the reverse complement. The order of the spacers is not their genomic order.
+The line below the array name is the consensus repeat. Each line after it contains the repeat and one spacer, separated by a tab. Dashes mean that the repeat is the same as the consensus. If MCAAT moved bases from the ends of the spacers to the consensus, the lines show the repeat without these bases.
 
-The consensus repeat sequence is on its own line. Each spacer entry shows the repeat variant (or dashes when it matches the consensus exactly) followed by the spacer sequence.
+Most arrays appear twice, because MCAAT also finds the reverse complement. The spacers are not in their genomic order.
 
 ## Settings file
 
-Pass a `key=value` file with `--settings`. CLI flags override any value from the file.
+You can write the options into a text file and pass it with `--settings`. An option on the command line replaces the value in the file.
 
 ```
 input-files=/data/R1.fastq /data/R2.fastq
@@ -154,7 +154,7 @@ low-abundance=false
 autoclean=true
 ```
 
-`input-files` accepts one or two paths separated by spaces, commas, or semicolons.
+Separate two input files with a space, a comma or a semicolon.
 
 ## Development
 
@@ -196,5 +196,5 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before you change code, and [unit_test/R
 
 If you use MCAAT please cite: https://academic.oup.com/microlife/article/doi/10.1093/femsml/uqaf016/8205558
 
-Contact: Please write an issue on our GitHub page if any problems occur.
+If you have a problem or a question, please open an [issue](https://github.com/RNABioInfo/mcaat/issues).
 

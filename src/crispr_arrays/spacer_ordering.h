@@ -8,9 +8,9 @@
 
 namespace mcaat {
 
-/// Order of the cycles of one array. Both confidences are between 0 and 1, or NaN: the first when
-/// the reads give no constraint, the second when no cycle can be placed or when all candidates of
-/// one position have score 0.
+/// Order of the cycles of one array. Both confidences are between 0 and 1.
+/// constraint_confidence is NaN when the reads give no constraint. sort_confidence is NaN when no
+/// cycle can be placed or when all candidates of one position have score 0.
 struct CycleOrder {
     std::vector<uint32_t> cycle_indices;  ///< positions in the list of cycles
     float constraint_confidence = 1.0;    ///< share of the constraints that were kept

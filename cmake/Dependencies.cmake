@@ -1,4 +1,4 @@
-# Fetched and system packages.
+# Packages from the system or downloaded by CMake.
 
 find_package(ZLIB)
 if(NOT ZLIB_FOUND)

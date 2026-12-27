@@ -30,15 +30,15 @@ constexpr char kUsage[] =
     "\nUsage: mcaat phage-curate --arrays <dir> --graph <path> [options]\n\n"
     "Required:\n"
     "  --arrays <dir>         Folder with CRISPR_Arrays_*.txt\n"
-    "  --graph  <path>        SDBG graph directory or prefix\n\n"
+    "  --graph  <path>        Folder or path prefix of the graph from the same run\n\n"
     "Optional:\n"
-    "  --output <dir>         Output directory  [default: same as --arrays]\n"
-    "  --beam-width <n>       Beam width  [default: 50]\n\n";
+    "  --output <dir>         Folder for the results  [default: same as --arrays]\n"
+    "  --beam-width <n>       Has no effect yet  [default: 50]\n\n";
 
-/// Least number of steps between entering and leaving a protospacer.
+/// Minimum number of steps between entering and leaving a protospacer.
 constexpr int kMinProtospacerSteps = 1;
 
-/// Greatest length of an excerpt, including the protospacer.
+/// Maximum length of an excerpt, including the protospacer.
 constexpr int kMaxExcerptBp = 2500;
 
 struct PhageCurateOptions {
@@ -66,7 +66,7 @@ std::vector<MappedArray> MapArrays(const PhageCurateOptions& options, const SDBG
     std::cout << "[2/3] Mapping arrays to graph...\n";
     std::vector<MappedArray> arrays = ReadMappedArraysFromFolder(options.arrays_dir, sdbg);
     if (arrays.empty()) {
-        std::cout << "  No arrays found in " << options.arrays_dir << " — nothing to do.\n\n";
+        std::cout << "  No arrays found in " << options.arrays_dir << ".\n\n";
         return arrays;
     }
     std::cout << "      " << arrays.size() << " arrays mapped"
@@ -88,13 +88,13 @@ RepeatToSpacers CollectSpacerPaths(const std::vector<MappedArray>& arrays) {
 
 void WritePhageSequences(const PhageCurateOptions& options, SDBG& sdbg,
                          const std::vector<MappedArray>& arrays, const Stopwatch& stopwatch) {
-    std::cout << "[3/3] Isolating protospacers and running beam search...\n";
+    std::cout << "[3/3] Finding protospacers and extending them...\n";
     const RepeatToSpacers repeat_to_spacers = CollectSpacerPaths(arrays);
     const ProtospacerFinder finder(sdbg, repeat_to_spacers);
     const SpacerBoundaries& boundaries = finder.Boundaries();
     const GroupedPaths protospacer_paths =
         finder.FindProtospacerPaths(boundaries.entries, boundaries.exits, kMinProtospacerSteps);
-    std::cout << "      isolation done  (" << stopwatch << " s)\n";
+    std::cout << "      protospacer search done  (" << stopwatch << " s)\n";
 
     const PhageCurator curator(sdbg, protospacer_paths, repeat_to_spacers);
     const std::string fasta = (fs::path(options.output_dir) / "ContiguousPaths.fasta").string();

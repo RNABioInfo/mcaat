@@ -25,7 +25,7 @@ using SpacerToPaths = std::map<uint64_t, std::vector<NodePath>>;
 /// First node of a repeat -> the paths through each of its spacers.
 using GroupedPaths = std::map<uint64_t, SpacerToPaths>;
 
-/// The nodes in front of and behind each spacer that has both.
+/// The nodes before and after each spacer that has both.
 struct SpacerBoundaries {
     SpacerNodeSets entries;  ///< outside nodes that lead to any node of the spacer
     SpacerNodeSets exits;    ///< outside nodes that follow any node of the spacer

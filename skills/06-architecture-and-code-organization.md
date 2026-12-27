@@ -95,7 +95,7 @@ Existing code above a target is not a blocker. Changed code must not make it wor
 
 ## Kept without a command
 
-These parts are complete and tested, but no command calls them yet. They are kept on purpose, as an exception to rule 9:
+These parts are complete and tested, but no command calls them yet. They are an exception to rule 9:
 
 - `tools/diagnostics` with `crispr_region`, `cycle_cover`, `spacer_ordering`, `spacer_similarity` and `io`: order of the spacers in an array.
 - `CycleArrayExtractor`: older way to get arrays from cycles.

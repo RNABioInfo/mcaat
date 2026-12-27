@@ -30,7 +30,7 @@ constexpr double kGeneWeight = 10.0;
 /// Columns of the rules file.
 enum RuleColumn : size_t { kTypeColumn, kMandatoryColumn, kAccessoryColumn, kFirstNumberColumn };
 
-/// Order of the numbers behind the gene columns. The maximum number of genes is not used.
+/// Order of the numbers after the gene columns. The maximum number of genes is not used.
 enum RuleNumber : size_t { kMinMandatory, kMinGenes, kMaxGenes, kKnownInstances };
 
 /// Families of a gene entry. '|' separates alternatives.
@@ -133,7 +133,7 @@ std::vector<size_t> TypeClassifier::NarrowCandidateTypesByFamily(
 }
 
 void TypeClassifier::LoadRulesFromCsv(const std::string& rules_csv_path) {
-    std::cout << "LoadRulesFromCSV\n";
+    std::cout << "Loading the Cas type rules\n";
     std::ifstream in(rules_csv_path);
     if (!in) {
         std::cerr << "Warning: Could not open rules file: " << rules_csv_path << "\n";
@@ -156,7 +156,7 @@ void TypeClassifier::BuildFirstGeneIndex() {
             if (found == library_.Families().end()) continue;
             families.insert(family);
             first_gene_set.insert(found->second.begin(), found->second.end());
-            // A family of most types says nothing about the type of the cassette.
+            // A family that most types share says nothing about the type of the cassette.
             if (kMultiModelFamilies.count(family) == 0) {
                 AddFirstGeneType(found->second, rule.type_class);
             }
@@ -165,11 +165,11 @@ void TypeClassifier::BuildFirstGeneIndex() {
     first_gene_profile_indices_.assign(first_gene_set.begin(), first_gene_set.end());
 
     if (first_gene_profile_indices_.empty()) {
-        std::cerr << "ERROR: No first-gene profiles loaded! Detection will fail!\n";
+        std::cerr << "Error: No profile matches the rules file. No Cas genes can be found.\n";
     }
     first_gene_representatives_ = library_.SelectLongestProfiles(families);
     std::cout << "  first-gene representatives: " << first_gene_representatives_.size()
-              << " families (was " << first_gene_profile_indices_.size() << " profiles)\n";
+              << " families (" << first_gene_profile_indices_.size() << " profiles)\n";
 }
 
 void TypeClassifier::AddFirstGeneType(const std::vector<size_t>& profile_indices,

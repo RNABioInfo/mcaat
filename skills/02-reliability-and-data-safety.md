@@ -13,19 +13,19 @@ description: Use when code creates, overwrites or deletes files, handles errors,
 
 ### Deleting files
 
-1. Delete only what this run created. Record each path **before** creating it, together with whether it already existed.
+1. Delete only what this run created. Before creating a path, record it and whether it already existed.
 2. Never call `remove_all` on a path that came from the user, including `--output-folder` and `--graph`.
-3. No deletion on an error path. Leave the evidence and print where it is.
+3. No deletion on an error path. Leave the files in place and print where they are.
 4. Never delete inside a folder that existed before the run, except files the run itself added.
 
 ### Validation and errors
 
-1. **Validate first, touch the disk second.** All settings are checked before any folder is created.
+1. **Validate first.** All settings are checked before any folder is created.
 2. Report errors with exceptions derived from `std::exception`. Catch them once, at the application boundary, and convert them to an exit code.
 3. Messages go to `stderr` and say what is wrong, the value received and what is accepted.
 4. Do not swallow errors. An empty `catch (...) {}` needs a comment that explains why ignoring is safe.
 5. Check every stream after opening and after the last write.
-6. No interactive prompts. MCAAT runs in batch jobs, where a prompt hangs forever.
+6. No interactive prompts. MCAAT runs in batch jobs, where a prompt would hang forever.
 
 ### Resources
 

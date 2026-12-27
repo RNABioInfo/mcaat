@@ -162,7 +162,7 @@ std::optional<uint64_t> StartCodonFinder::FindNextNode(uint64_t node, SearchDire
 }
 
 /// Distance in bp from the start codon to the first stop codon in its frame, along one path.
-/// Stop codons are only recognised in the first kOrfWindow bases; behind that the walk only
+/// Stop codons are only recognised in the first kOrfWindow bases; after that the walk only
 /// measures how far the path continues, up to kOrfSearchBp.
 int StartCodonFinder::EstimateOrfLength(uint64_t node, int start_offset,
                                         SearchDirection direction) const {

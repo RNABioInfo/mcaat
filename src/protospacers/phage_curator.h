@@ -37,8 +37,8 @@ struct BeamSearchOptions {
 /// Extends protospacers in both directions to excerpts of the phage genome.
 class PhageCurator {
   public:
-    /// Makes all nodes of the graph valid, also those that were invalid right after loading. The
-    /// graph must outlive the curator.
+    /// Makes all nodes of the graph valid, including those that were invalid right after loading.
+    /// The graph must outlive the curator.
     PhageCurator(SDBG& sdbg, const GroupedPaths& grouped_paths,
                  const RepeatToSpacers& repeat_to_spacers);
 

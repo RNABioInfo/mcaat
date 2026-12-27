@@ -43,7 +43,7 @@ double GeneScorer::ScoreForPrefilter(uint64_t start_node, int start_codon_offset
     return best_score;
 }
 
-/// Reading frames of the gene, best score first. Has none if the profile could not be read.
+/// Reading frames of the gene, best score first. Empty if the profile could not be read.
 std::vector<AminoAcidPathInfo> GeneScorer::FindReadingFrames(uint64_t start_node,
                                                              int start_codon_offset,
                                                              size_t profile_index) const {

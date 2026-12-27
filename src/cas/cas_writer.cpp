@@ -18,7 +18,7 @@ namespace {
 constexpr size_t kProteinLineWidth = 70;
 constexpr size_t kSeparatorWidth = 80;
 
-/// Lines of the longest file header. A file that has no more lines takes any system.
+/// Lines of the longest file header. A file with only a header takes a system of any length.
 constexpr int kHeaderLines = 5;
 
 /// Lines of a system without its genes: separator, system, repeat and two blank lines.
@@ -135,7 +135,7 @@ void CasWriter::WriteLine(const std::string& line) {
     ++line_count_;
 }
 
-/// Starts an empty file and closes the one before.
+/// Closes the current file and starts an empty one.
 void CasWriter::OpenFile(int file_index) {
     if (out_.is_open()) out_.close();
     file_index_ = file_index;

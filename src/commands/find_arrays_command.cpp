@@ -28,7 +28,7 @@ void PrintSummary(const Settings& settings) {
     const Settings::CycleFinderSettings& cycle = settings.cycle_finder_settings;
     std::cout << "  ▸ Output      " << settings.output_folder << "\n";
     if (!settings.graph_input.empty()) {
-        std::cout << "  ▸ Graph       " << settings.graph_input << "  (pre-built)\n";
+        std::cout << "  ▸ Graph       " << settings.graph_input << "  (existing)\n";
     } else {
         std::cout << "  ▸ Input       " << settings.input_files << "\n";
     }
@@ -95,7 +95,7 @@ void RunTimedStage(const std::string& title, const std::function<void()>& stage)
 std::unique_ptr<SDBG> ObtainGraph(const Settings& settings) {
     std::unique_ptr<SDBG> sdbg;
     const bool build = settings.graph_input.empty();
-    RunTimedStage(build ? "[1/4] Building de Bruijn graph..." : "[1/4] Using pre-built graph", [&] {
+    RunTimedStage(build ? "[1/4] Building de Bruijn graph..." : "[1/4] Using existing graph", [&] {
         if (build) BuildGraph(settings);
         sdbg = LoadGraph(settings);
     });
@@ -123,7 +123,7 @@ int RunFindArrays(int argc, char** argv) {
     const Settings& settings = arguments.settings;
     PrintSummary(settings);
 
-    // Nothing is written before the settings are known to be valid.
+    // Check the settings before anything is written.
     RequireValidSettings(settings);
 
     // Sections without an explicit thread count, including MEGAHIT's, follow --threads too.

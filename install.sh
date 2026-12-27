@@ -25,9 +25,9 @@ for arg in "$@"; do
 done
 
 if $CLEAN; then
-    echo "Cleaning build directory..."
+    echo "Deleting the build directory..."
     rm -rf build
-    echo "Clean complete."
+    echo "Done."
     exit 0
 fi
 
@@ -61,5 +61,5 @@ echo "Build complete. Binary: build/mcaat"
 if $INSTALL; then
     echo "Installing binary to /usr/local/bin..."
     sudo cp mcaat /usr/local/bin/
-    echo "Installed. Run 'mcaat' from anywhere."
+    echo "Installed. You can now run 'mcaat' in any directory."
 fi

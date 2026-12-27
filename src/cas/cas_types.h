@@ -38,7 +38,8 @@ struct CasWorkflowOptions {
     int first_gene_min_distance = 0;     ///< smallest bp from the array to the first start codon
     int beam_width = 100;                ///< paths kept while a reading frame is followed
     double min_normalized_score = 0.15;  ///< bits per HMM position; rejects random matches
-    /// Exploratory search after a failed guided search. It always runs if no family is expected.
+    /// Run the exploratory search if the guided search fails. It always runs if no family is
+    /// expected.
     bool allow_exploratory = false;
 };
 
@@ -47,12 +48,12 @@ struct CasSearchOptions {
     int first_gene_search_max_bp = 15000;  ///< largest bp from the array to the first start codon
     int bfs_max_candidates = 10000;        ///< start codons collected in one graph traversal
 
-    // Tight gaps keep neighbouring operons out. The larger span and the mild overlap keep
+    // The gap limit keeps neighbouring operons out. The long span and the allowed overlap keep
     // HD-domain inserts and compact archaeal operons whole.
     int max_cassette_bp = 40000;   ///< span at which the walk stops
     int intergenic_min_bp = -100;  ///< smallest gap between two genes, negative for an overlap
     int intergenic_max_bp = 2000;  ///< largest gap between two genes
-    int max_genes = 10;            ///< steps of the walk behind the first gene
+    int max_genes = 10;            ///< steps of the walk after the first gene
     int first_gene_bins = 50;  ///< start codons tried for the first gene, spread over the distance
     int profile_window_count = 50;    ///< start codons tried per profile, spread over the distance
     double shallow_threshold = 0.05;  ///< score that the prefilter requires
@@ -67,7 +68,7 @@ struct DetectedCasGene {
     uint64_t start_node = 0;                 ///< node that contains the start codon
     int distance_from_repeat = 0;            ///< bp from the array to the start codon
     int gene_length = 0;                     ///< bp
-    double normalized_score = kLowestScore;  ///< bits per HMM position, lower for an odd length
+    double normalized_score = kLowestScore;  ///< bits per HMM position, reduced for unusual lengths
     std::string amino_acids;                 ///< protein without the stop
     NodePath node_path;                      ///< nodes of the reading frame
     bool is_complete = false;                ///< false for the default gene and for partial hits

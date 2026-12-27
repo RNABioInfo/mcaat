@@ -30,7 +30,7 @@ struct CasSearchContext {
 /// The first gene next to an array, and the profile that found it.
 struct FirstGeneResult {
     DetectedCasGene gene;                    ///< default gene when none was found
-    size_t source_profile_index = SIZE_MAX;  ///< the profile before the choice of the best variant
+    size_t source_profile_index = SIZE_MAX;  ///< profile that found it, before RefineFamily()
 };
 
 /// The gene from which the search goes on, and the side of the array.
@@ -39,7 +39,7 @@ struct SearchOrigin {
     SearchDirection direction;        ///< side of the array
 };
 
-/// Finds one Cas gene: the first one of a cassette, or the next one behind a known gene.
+/// Finds one Cas gene: the first one of a cassette, or the next one after a known gene.
 class GeneFinder {
   public:
     /// Keeps the references of the context.
@@ -51,11 +51,11 @@ class GeneFinder {
     /// Searches the first-gene profiles over a wide distance range from the array.
     FirstGeneResult FindFirstGene(uint64_t repeat_node, SearchDirection direction) const;
 
-    /// Searches the given families behind a gene.
+    /// Searches for a gene of the given families after a known gene.
     DetectedCasGene FindGuided(const SearchOrigin& origin,
                                const std::set<std::string>& expected_families) const;
 
-    /// Searches all families that were not detected yet behind a gene.
+    /// Searches for a gene of any family not detected yet after a known gene.
     DetectedCasGene FindExploratory(const SearchOrigin& origin,
                                     const std::set<std::string>& detected_families) const;
 

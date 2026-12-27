@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>MCAAT: Cycle Finder — Algorithmic & Optimization Report</title>
+  <title>MCAAT cycle finder: changes to the algorithm and its speed</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
     body { font-family: Arial, sans-serif; max-width: 900px; margin: 2rem auto; line-height: 1.6; color:#222 }
@@ -12,70 +12,63 @@
   </style>
 </head>
 <body>
-  <h1>MCAAT: Cycle Finder — Algorithmic & Optimization Report ✅</h1>
-  <p><strong>Scope:</strong> This document describes <em>only</em> the algorithmic changes and optimizations introduced in the <code>optimizations</code> branch for the cycle finder logic, organized step-by-step.</p>
+  <h1>MCAAT cycle finder: changes to the algorithm and its speed</h1>
+  <p class="note">Describes the code of version 0.5.1. Functions named here, such as <code>DepthLevelSearch</code>, have since been replaced. See <code>skills/06-architecture-and-code-organization.md</code> for the current files.</p>
+  <p>This page summarizes the changes to the cycle finder in the <code>optimizations</code> branch. <a href="report.md">report.md</a> has the details.</p>
   <hr/>
-  <h2>Summary</h2>
+
+  <h2>Changes</h2>
   <ol>
-    <li>Replaced critical sections with per-thread buffers + serial merge.</li>
-    <li>Introduced a lock-free atomic bitset as the visited structure.</li>
-    <li>Reduced allocations by reusing per-thread pools (megahit-style).</li>
-    <li>Applied traversal micro-optimizations (prefetch, fixed arrays, branch hints).</li>
-  </ol>
-
-  <h2>Step-by-step changes</h2>
-  <ol>
-    <li><strong>Per-thread buffers + serial merge</strong>
+    <li><strong>Buffers per thread</strong>
       <ul>
-        <li>Replaced concurrent writes to shared containers with <code>local_chunks[tid]</code> and <code>local_results[tid]</code>, then merged serially.</li>
-        <li>Files: <code>ChunkStartNodes</code>, <code>FindApproximateCRISPRArrays</code>.</li>
+        <li>Threads write to <code>local_chunks[tid]</code> and <code>local_results[tid]</code> instead of shared containers. A single thread merges the buffers.</li>
+        <li>Functions: <code>ChunkStartNodes</code>, <code>FindApproximateCRISPRArrays</code>.</li>
       </ul>
     </li>
 
-    <li><strong>Lock-free visited bitmap</strong>
+    <li><strong>Bitset for visited nodes</strong>
       <ul>
-        <li>Introduced <code>std::vector<uint64_t> s_visited_words</code> and helpers: <code>InitializeVisitedGlobal</code>, <code>IsVisitedGlobal</code>, <code>MarkVisitedGlobal</code>.</li>
-        <li>Atomic builtins (<code>__atomic_load_n</code>, <code>__atomic_fetch_or</code>) are used with relaxed ordering.</li>
+        <li><code>std::vector&lt;uint64_t&gt; s_visited_words</code> stores one bit per node. The helpers are <code>InitializeVisitedGlobal</code>, <code>IsVisitedGlobal</code> and <code>MarkVisitedGlobal</code>.</li>
+        <li>They use atomic builtins (<code>__atomic_load_n</code>, <code>__atomic_fetch_or</code>) with relaxed ordering and need no lock.</li>
       </ul>
     </li>
 
-    <li><strong>Per-thread pools & fewer allocations</strong>
+    <li><strong>Memory reuse per thread</strong>
       <ul>
-        <li>Added <code>static thread_local</code> pools for DLS stack and visited set; reuse capacity to avoid repeated alloc/free.</li>
-        <li>File: <code>DepthLevelSearch</code>.</li>
+        <li>The stack and the visited set of the search are <code>static thread_local</code> and keep their memory between calls, as in MEGAHIT.</li>
+        <li>Function: <code>DepthLevelSearch</code>.</li>
       </ul>
     </li>
 
-    <li><strong>Traversal micro-optimizations</strong>
+    <li><strong>Faster traversal</strong>
       <ul>
-        <li>Fixed-size neighbor arrays, prefetch, branch hints, and small unrolling in hot loops.</li>
+        <li>The hot loops use fixed-size neighbor arrays, prefetching and branch hints.</li>
       </ul>
     </li>
 
-    <li><strong>Serial result merging & memory hygiene</strong>
+    <li><strong>Merging results and returning memory</strong>
       <ul>
-        <li>Per-thread maps are moved into the shared results in a serial loop; call <code>malloc_trim(0)</code> intermittently.</li>
+        <li>After each bucket, one thread moves the results into the shared map, and <code>malloc_trim(0)</code> returns free memory to the operating system.</li>
       </ul>
     </li>
   </ol>
 
-  <h2>Expected impact</h2>
+  <h2>Expected effect</h2>
   <ul>
-    <li>Better multithreaded scaling due to reduced contention and allocator pressure.</li>
-    <li>Reasonable memory usage (1 bit per node for visited bitset).</li>
+    <li>The program should scale to more threads, because they wait less for locks and for the allocator.</li>
+    <li>The visited bitset needs 1 bit per node.</li>
   </ul>
 
-  <h2>Limitations & future work</h2>
-  <div class="note">NUMA-aware allocation and deeper profiling are recommended next steps.</div>
+  <h2>Open points</h2>
+  <div class="note">The next steps are memory allocation per NUMA node and more profiling.</div>
 
-  <h2>Quick validation</h2>
+  <h2>How to check the changes</h2>
   <ol>
-    <li>Checkout <code>optimizations</code>, build, and run the same workload across several thread counts (1, 8, 24, 48, 128).</li>
-    <li>Use <code>perf</code> and <code>numastat</code> to verify reduced contention and memory hotspots.</li>
+    <li>Check out commit <code>09df178</code> of the <code>optimizations</code> branch, build it and run the same workload with 1, 8, 24, 48 and 128 threads.</li>
+    <li>Use <code>perf</code> and <code>numastat</code> to see where threads wait and which memory accesses are slow.</li>
   </ol>
 
   <hr/>
-  <p><strong>Files touched:</strong> <code>src/cycle_finder.cpp</code> (+ associated header updates).</p>
-  <p>TL;DR: per-thread buffers + lock-free visited bitmap + reused pools = less contention and better parallel throughput.</p>
+  <p><strong>Changed files:</strong> <code>src/cycle_finder.cpp</code> and its header.</p>
 </body>
 </html>

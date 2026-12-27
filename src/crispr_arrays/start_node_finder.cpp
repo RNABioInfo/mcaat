@@ -128,7 +128,7 @@ void ReportProgress(std::atomic<uint64_t>& scanned) {
     }
 }
 
-/// The start nodes that each thread found, in one element per thread.
+/// The start nodes found by each thread, one element per thread.
 template <typename NodeId>
 std::vector<StartNodeBuckets> ScanNodes(const SDBG& sdbg,
                                         const Settings::CycleFinderSettings& settings,

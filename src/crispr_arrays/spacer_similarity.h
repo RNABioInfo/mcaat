@@ -6,11 +6,10 @@
 
 namespace mcaat {
 
-/// 1 for equal sequences, 0 when every base differs: 1 - edit distance / longer length. NaN when
-/// both are empty.
+/// 1 - edit distance / longer length, so equal sequences give 1. NaN when both are empty.
 float StringSimilarity(const std::string& first, const std::string& second);
 
-/// How often spacers occur in the sequence beyond their first occurrence, summed up.
+/// Total number of times the spacers occur in the sequence, without the first occurrence of each.
 int CountDuplicateSpacers(const std::vector<std::string>& spacers,
                           const std::string& expected_sequence);
 

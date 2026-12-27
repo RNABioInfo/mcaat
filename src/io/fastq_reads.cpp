@@ -24,13 +24,12 @@ std::vector<std::string> ReadSequences(const std::string& file_path) {
             sequences.push_back(std::move(record.seq));
         }
     } catch (const std::exception& e) {
-        std::cerr << "Error reading file \"" << file_path << "\" sequences because: " << e.what()
-                  << "\n";
+        std::cerr << "Error reading sequences from \"" << file_path << "\": " << e.what() << "\n";
     }
     return sequences;
 }
 
-/// Keeps every character that is not an upper case base.
+/// Complement of an upper case base. Other characters stay as they are.
 char Complement(char base) {
     switch (base) {
         case 'A':
@@ -46,7 +45,7 @@ char Complement(char base) {
     }
 }
 
-/// The other strand, read in its own direction.
+/// The other strand in 5' to 3' direction.
 std::string ReverseComplement(const std::string& sequence) {
     std::string result(sequence.size(), '\0');
     std::transform(sequence.rbegin(), sequence.rend(), result.begin(), Complement);

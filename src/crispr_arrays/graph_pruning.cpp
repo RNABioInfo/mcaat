@@ -9,7 +9,7 @@ namespace mcaat {
 
 namespace {
 
-/// Invalidates one tip and every node that becomes a tip by that.
+/// Invalidates one tip and the nodes that become tips as a result.
 void RemoveTip(SDBG& sdbg, uint64_t tip) {
     NodePath pending = {tip};
     while (!pending.empty()) {

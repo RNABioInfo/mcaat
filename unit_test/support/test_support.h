@@ -19,7 +19,7 @@ namespace test_support {
 /// Folder that is deleted at the end of the test.
 class TempDir {
   public:
-    /// Creates an empty folder with a name of its own.
+    /// Creates an empty folder with a unique name.
     TempDir();
     ~TempDir();
     TempDir(const TempDir&) = delete;
@@ -57,7 +57,7 @@ class CommandLine {
     CommandLine(const CommandLine&) = delete;  ///< argv_ points into arguments_
     CommandLine& operator=(const CommandLine&) = delete;
 
-    /// Number of arguments, with the name.
+    /// Number of arguments, including the name.
     int Argc() const { return static_cast<int>(argv_.size()); }
 
     /// The arguments. Valid as long as the object exists.
@@ -80,7 +80,7 @@ std::string ReadFile(const std::string& path);
 /// Random DNA; the same seed always gives the same sequence.
 std::string RandomDna(unsigned seed, size_t length);
 
-/// The other strand, read in its own direction. Accepts only A, C, G and T.
+/// The other strand in 5' to 3' direction. Accepts only A, C, G and T.
 std::string ReverseComplement(const std::string& sequence);
 
 /// Error-free reads that cover the sequence evenly (about 50-fold by default).
@@ -117,7 +117,7 @@ class TestGraph {
     SDBG graph_;
 };
 
-/// Settings with valid values for tests that start behind the command line.
+/// Settings with valid values for tests that do not parse a command line.
 Settings ValidSettings(const std::string& output_folder);
 
 /// Text of an array file as ArrayBuilder writes it.
@@ -150,7 +150,7 @@ struct CasLocus {
     TempDir dir_;
 };
 
-/// HMMER3 profile that prefers exactly this protein.
+/// HMMER3 profile that matches this protein best.
 void WriteProfile(const std::string& path, const std::string& name, const std::string& protein);
 
 }  // namespace test_support

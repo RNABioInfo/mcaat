@@ -14,8 +14,8 @@ std::vector<uint64_t> CollectTips(const SDBG& sdbg, int threads);
 /// Invalidates all nodes seen at most once and returns their number.
 uint64_t RemoveLowMultiplicityNodes(SDBG& sdbg);
 
-/// Invalidates the tips, and then the nodes that lose their last successor by that. A node that
-/// IsTooRare() compared with the removed successor stays.
+/// Invalidates the tips, then the nodes that have no successor left. A node stays when it
+/// IsTooRare() compared with the removed successor.
 void RemoveTips(SDBG& sdbg, const std::vector<uint64_t>& tips);
 
 /// Number of valid nodes in the graph.

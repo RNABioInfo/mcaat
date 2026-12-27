@@ -42,8 +42,8 @@ void ProfileLibrary::Preload(const std::vector<size_t>& first_indices) {
         if (LoadProfile(index)) profile_loaded_[index] = true;
     }
 
-    // Each iteration loads only its own profile. A number that cannot be read in a file ends the
-    // program here, because the exception cannot leave the parallel region.
+    // Each iteration loads only its own profile. A malformed number in a file ends the program
+    // here, because the exception cannot leave the parallel region.
 #pragma omp parallel for schedule(dynamic)
     for (size_t index = 0; index < sizes_.size(); ++index) {
         EnsureLoaded(index);
@@ -95,8 +95,8 @@ bool ProfileLibrary::LoadProfile(size_t profile_index) const {
 }
 
 void ProfileLibrary::EnsureLoaded(size_t profile_index) const {
-    // Preload() has read all profiles before the parallel searches start, so this first check
-    // never sees a write of another thread there.
+    // Preload() reads all profiles before the parallel searches start, so no thread writes the
+    // flag while another one checks it here.
     if (profile_loaded_[profile_index]) return;
 #pragma omp critical(profile_load)
     {

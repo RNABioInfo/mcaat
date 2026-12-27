@@ -16,7 +16,7 @@ namespace {
 constexpr size_t kMaxTailLength = 40;
 constexpr size_t kMinTailLength = 5;
 constexpr double kMinTailAgreement = 0.6;
-/// This many weak positions in a row end the tail.
+/// The tail ends after this many weak positions in a row.
 constexpr int kMaxWeakPositions = 3;
 constexpr int kMaxTailEdits = 2;
 

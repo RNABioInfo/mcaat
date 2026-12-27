@@ -1,111 +1,72 @@
-# MCAAT: Cycle Finder — Algorithmic & Optimization Report ✅
+# MCAAT cycle finder: changes to the algorithm and its speed
 
-> Describes the code of version 0.5.1. Functions named here, such as `DepthLevelSearch`, were replaced since then. See `skills/06-architecture-and-code-organization.md` for the current files.
+> Describes the code of version 0.5.1. Functions named here, such as `DepthLevelSearch`, have since been replaced. See `skills/06-architecture-and-code-organization.md` for the current files.
 
-**Scope:** This document describes *only* the algorithmic changes and optimizations introduced in the `optimizations` branch for the cycle finder logic. It is organized so you can read step-by-step what changed, why it was done, and the expected impact.
-
----
+This report covers the changes to the cycle finder in the `optimizations` branch: what changed, why, and what to expect from it.
 
 ## Summary
 
-1. Replaced global critical sections and shared writes with *per-thread buffers* and a single serial merge step to remove contention.  
-2. Replaced lock-based or synchronized "visited" bookkeeping with a *lock-free atomic bitset* (1 bit per node).  
-3. Reduced allocations and allocator contention by *reusing per-thread pools* (megahit-style) and preallocating where useful.  
-4. Applied traversal micro-optimizations (fixed-size arrays, prefetch, branch hints) to reduce per-edge overhead.
+1. Threads collect results in their own buffers. One thread merges them at the end.
+2. Visited nodes are marked in an atomic bitset with 1 bit per node, without locks.
+3. Each thread reuses its containers, as in MEGAHIT, so the program allocates less memory.
+4. The graph traversal uses fixed-size arrays, prefetching and branch hints.
 
----
+## Changes
 
-## Step-by-step changes (algorithmic & optimization focus)
+### 1. Buffers per thread
 
-1) Remove global critical sections → Per-thread buffers + serial merge 🔧
-   - What changed:
-     - Replaced OpenMP `#pragma omp critical` style updates to shared containers with `vector<...>` of per-thread collectors (e.g., `local_chunks` and `local_results`).
-     - After the parallel loop completes, a single-threaded loop merges per-thread buffers into the shared map or results container.
-   - Files/locations:
-     - `CycleFinder::ChunkStartNodes` (collect start nodes into `local_chunks[tid]` then merge).
-     - `CycleFinder::FindApproximateCRISPRArrays` (collect per-thread `local_results`, then merge into `this->results`).
-   - Why / Benefit:
-     - Eliminates high-contention points on hot shared data structures, enabling scaling to higher core counts.
-     - Serial merge cost is amortized and avoids expensive locking in hot loops.
+- **Change:** Threads used to write to shared containers inside `#pragma omp critical`. Now each thread writes to its own buffer (`local_chunks`, `local_results`). A single thread merges the buffers after the parallel loop.
+- **Where:**
+  - `CycleFinder::ChunkStartNodes` collects start nodes in `local_chunks[tid]`.
+  - `CycleFinder::FindApproximateCRISPRArrays` collects cycles in `local_results` and merges them into `this->results`.
+- **Why:** Threads no longer wait for each other in the hot loops, so the program can use more cores. The merge takes little time in comparison.
 
-2) Lock-free visited bitmap (1 bit per node) 🔒→⚡
-   - What changed:
-     - Introduced a global `std::vector<uint64_t> s_visited_words` as a bitset (one bit per node).
-     - Provided helper inline functions: `InitializeVisitedGlobal(n)`, `IsVisitedGlobal(node)`, and `MarkVisitedGlobal(node)` implemented using GCC/Clang atomic builtins (`__atomic_load_n`, `__atomic_fetch_or`) with `__ATOMIC_RELAXED` ordering.
-   - Files/locations:
-     - `src/crispr_arrays/cycle_finder.cpp` (static `s_visited_words` and helpers) and uses in `FindCycle`, `FindCycleUtil`, and background checks.
-   - Why / Benefit:
-     - Avoids `vector<std::atomic>` pitfalls (copy/resize/copyability) and the overhead of locks around visited updates.
-     - One atomic word operation per change (bit flip) is cheap and scales well.
-     - Memory is compact (1 bit per node) and predictable for large graphs.
-   - Correctness note:
-     - Using relaxed atomics is acceptable because bits only transition from 0→1 (monotonic); races among writers do not break correctness, and reads can tolerate transient states.
+### 2. Bitset for visited nodes
 
-3) Reduce allocations and reuse per-thread pools (megahit-style) ♻️
-   - What changed:
-     - Introduced `static thread_local` pools for DLS (`dls_stack_pool` and `dls_visited_pool`) used by `DepthLevelSearch`.
-     - Pools are `clear()`ed between uses but retain capacity; small initial reserve is set to avoid repeated small allocations.
-   - Files/locations:
-     - `CycleFinder::DepthLevelSearch`.
-   - Why / Benefit:
-     - Avoids heavy allocator contention when many threads create/destroy temporaries frequently.
-     - Reduced per-edge latency and improved throughput during parallel graph traversal.
+- **Change:** The global `std::vector<uint64_t> s_visited_words` stores one bit per node. `InitializeVisitedGlobal(n)`, `IsVisitedGlobal(node)` and `MarkVisitedGlobal(node)` access it. They use the GCC/Clang builtins `__atomic_load_n` and `__atomic_fetch_or` with `__ATOMIC_RELAXED`.
+- **Where:** `src/cycle_finder.cpp`, used in `FindCycle`, `FindCycleUtil` and the background checks.
+- **Why:** Marking a node takes one atomic operation and no lock. The bitset is small, and its size is known in advance. A `vector<std::atomic>` would be harder to handle because atomics cannot be copied, which also makes resizing difficult.
+- **Limits:** Bits only change from 0 to 1, so no mark is lost when several threads write at once. The marks decide which nodes later searches skip, however, so the cycles found depended on the timing of the threads. This was fixed after 0.5.1 (see `CHANGELOG.md`).
 
-4) Traversal micro-optimizations (branch hints, fixed arrays, prefetch) 🧠
-   - What changed:
-     - Use of fixed-size neighbor arrays (`uint64_t neighbors[MAX_EDGE_COUNT]`) rather than heap allocations per node.
-     - Prefetching neighbor buffers and using `__builtin_expect` branch hints to optimize hot paths.
-     - Small loop unrolling where out-degree is small (de Bruijn graph pattern) to reduce loop overhead.
-   - Files/locations:
-     - `DepthLevelSearch`, `_GetOutgoings`, and `_GetIncomings` helpers.
-   - Why / Benefit:
-     - Better cache locality and fewer branch mispredictions; straightforward per-edge speedups with little code complexity.
+### 3. Memory reuse per thread
 
-5) Results merging and memory hygiene 🧽
-   - What changed:
-     - Per-thread `local_results` (maps) are merged serially into `this->results` after each bucket processed.
-     - Call `malloc_trim(0)` occasionally after buckets to release heap fragments back to the OS (for long runs with variable memory usage).
-   - Files/locations:
-     - `FindApproximateCRISPRArrays`.
-   - Why / Benefit:
-     - Reduces concurrent unordered_map modification (expensive) and helps long-running runs avoid growing memory footprints unnecessarily.
+- **Change:** `DepthLevelSearch` keeps its stack and its visited set in `static thread_local` containers (`dls_stack_pool`, `dls_visited_pool`). Each call clears them but keeps their memory. The stack starts with a small reserve.
+- **Where:** `CycleFinder::DepthLevelSearch`.
+- **Why:** Many threads that allocate and free memory all the time slow each other down.
 
----
+### 4. Faster traversal
 
-## Expected performance and behavior improvements
+- **Change:**
+  - Neighbors are stored in a fixed-size array (`uint64_t neighbors[MAX_EDGE_COUNT]`), so no node needs a heap allocation for them.
+  - The neighbor array is prefetched, and `__builtin_expect` marks the rare branches.
+  - The neighbor loop is short, because a node has at most 4 outgoing edges.
+- **Where:** `DepthLevelSearch`.
+- **Why:** Fewer cache misses and fewer mispredicted branches, with little extra code.
 
-- Improved scalability with thread counts beyond the earlier observed plateau (~24 cores) because:
-  - Contention points are removed or drastically reduced.
-  - Allocator pressure is lowered by reusing containers.
-  - Atomic operations on compact bitmaps replace heavier locks.
-- Memory cost: the visited bitset adds ~1 bit per node (compact) and per-thread buffers increase transient memory usage proportional to thread count but only for selected nodes.
+### 5. Merging results and returning memory
 
----
+- **Change:** After each bucket of start nodes, `local_results` is merged into `this->results`, and `malloc_trim(0)` returns free heap memory to the operating system.
+- **Where:** `FindApproximateCRISPRArrays`.
+- **Why:** An `unordered_map` must not be changed by several threads at once. `malloc_trim` keeps the memory use of long runs from growing more than needed.
 
-## Limitations & future work
+## Expected effect
 
-- NUMA-aware allocation and memory binding were not implemented yet — this is the natural next step for large multi-socket machines where memory bandwidth dominates.
-- Further profiling (perf/VTune) is needed to quantify the exact causes of any remaining scalability bottlenecks (cache-line bouncing, allocator hotspots, or procedural serial sections).
+- The program should scale beyond about 24 cores, where the earlier version stopped getting faster. Threads wait less for locks and for the allocator.
+- The visited bitset needs 1 bit per node. The buffers need extra memory for each thread, but only for the selected nodes.
 
----
+## Open points
 
-## How to validate quickly (recommended)
+- Memory is not yet allocated per NUMA node. This is the next step for machines with several sockets, where memory bandwidth is the limit.
+- Profiling with perf or VTune should show what still limits scaling, for example cache lines shared between threads, the allocator or the serial parts.
 
-1. Check out the `optimizations` branch.
-2. Build (`cmake .. && make -j`) and run the same workload used before.
-3. Compare (a) execution time vs thread count (1, 8, 24, 48, 128), (b) throughput (nodes/sec), and (c) cycles found to ensure no correctness regression.
-4. Use `perf top` / `perf record` or `numastat` to verify reduced lock/atomic time and identify remaining hotspots.
+## How to check the changes
 
----
+1. Check out commit `09df178` of the `optimizations` branch. The latest version of the branch no longer contains the visited bitset.
+2. Build it (`cmake .. && make -j`) and run the same workload as before.
+3. Compare the run time for 1, 8, 24, 48 and 128 threads, the nodes per second and the cycles found.
+4. Use `perf top`, `perf record` or `numastat` to see how much time goes into locks and atomics and what else is slow.
 
-## Files touched (algorithmic/optimization only)
+## Changed files
 
-- `src/crispr_arrays/cycle_finder.cpp` — main implementation of lock-free visited bitmap, per-thread collectors, DLS pools, traversal micro-optimizations, merging logic.
-- `src/crispr_arrays/cycle_finder.h` — updated helpers and declarations related to visited bookkeeping (if applicable).
-
----
-
-## TL;DR
-
-- Replaced shared locks with per-thread buffers + serial merges, added a compact lock-free visited bitmap, and reduced allocation churn via per-thread pools. These changes reduce contention and allocator pressure and improve multithreaded scaling while keeping memory usage reasonable for very large graphs.
-
+- `src/cycle_finder.cpp`: visited bitset, buffers per thread, reused containers, faster traversal and merging.
+- `include/cycle_finder.h`: declarations for the visited nodes, where needed.

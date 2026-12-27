@@ -94,7 +94,7 @@ SettingCheck CheckInputFiles(const std::string& input_files) {
 SettingCheck CheckInputGraph(const std::string& graph_input) {
     const std::string info_file = GraphPrefixOf(graph_input) + ".sdbg_info";
     if (fs::exists(info_file)) return {true, graph_input};
-    return {false, "No SDBG graph found at " + graph_input + " (expected file " + info_file + ")"};
+    return {false, "No graph found at " + graph_input + " (expected file " + info_file + ")"};
 }
 
 SettingCheck InvalidValue(const std::string& shown, const std::string& reason) {

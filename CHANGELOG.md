@@ -7,8 +7,8 @@
 - `--autoclean` removes only files that the run created. It used to delete a graph passed with `--graph` (F3).
 - Invalid settings stop the program before it writes anything. The question that could delete the output folder is gone (F4).
 - `phage-curate` finds protospacer paths again (F5) and writes the correct bases (F6).
-- `--ram` is passed to the graph construction in bytes, not as a number of gigabytes (F9).
-- `--low-abundance` has an effect (F12).
+- `--ram` is passed to the graph construction in bytes. It used to be passed in gigabytes (F9).
+- `--low-abundance` now has an effect (F12).
 - `--thread` works like `--threads`. Unknown options, missing values and invalid numbers are errors.
 - Several graphs can be built in one process.
 - A run fails with an error if `cycles.txt` cannot be written.
@@ -31,6 +31,7 @@
 - `skills/`: development standards for each quality category.
 - `unit_test/`: unit tests for each source file.
 - API reference: every public class, function and field is described. Build it with `doxygen docs/Doxyfile`.
+- `MCAAT_SHOW_MEGAHIT_LOG`: set this environment variable to see the log and the errors of MEGAHIT.
 - `CONTRIBUTING.md` and a GitHub workflow that builds and tests every change on Linux.
 
 ### Removed
@@ -39,13 +40,9 @@
 - The GitHub workflow for a Visual Studio project that did not exist.
 
 ## 0.5.1
-- Fixed crash in spacer ordering when no reads are found (guard added).
-- Improved parallel scaling:
-  - Replaced frequent `#pragma omp critical` usage with per-thread buffers and serial merges.
-  - Introduced a lock-free visited bitmap (atomic 64-bit words) to remove synchronization hot-spots.
-- Reduced allocator contention and reused per-thread containers to lower memory churn under heavy parallelism.
-- Build fixes: added missing includes and small portability fixes so CMake build succeeds on target platforms.
-- Build: CMake configure and full build completed successfully (targets `mcaat` and `runTests` built).
-
-
-*Notes:* these changes focus on improving scalability and preventing serialization on large, memory-bound graphs.
+- The spacer ordering no longer crashes when no reads are found.
+- MCAAT runs faster with many threads on large graphs:
+  - Threads write to their own buffers, which are then merged one after another. This replaces frequent use of `#pragma omp critical`.
+  - The bitmap of visited nodes uses atomic 64-bit words and needs no lock.
+  - Threads reuse their containers, so they allocate memory less often.
+- Added missing includes and fixed small portability problems in the CMake build. The targets `mcaat` and `runTests` now build.

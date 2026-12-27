@@ -17,7 +17,7 @@ struct ProfileSize {
 };
 
 /// Sizes of the .hmm files in a folder, shortest first. Leaves out files without a length.
-/// A missing folder gives none.
+/// Empty if the folder does not exist.
 std::vector<ProfileSize> LoadProfileSizes(const std::string& profiles_dir);
 
 }  // namespace mcaat

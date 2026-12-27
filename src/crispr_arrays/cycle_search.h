@@ -21,7 +21,7 @@ constexpr size_t kMaxCyclesPerStartNode = 500;
 ///
 /// Every node keeps the path length at which it is still worth entering (its limit).
 /// A node that led to no cycle is locked by a low limit. When a cycle is found, the limits of
-/// the nodes behind it are raised again.
+/// the nodes that lead to it are raised again.
 ///
 /// The search only reads the graph and the excluded nodes, so searches can run in parallel.
 class CycleSearch {
@@ -41,8 +41,9 @@ class CycleSearch {
     CycleSearch(const SDBG& sdbg, const Settings::CycleFinderSettings& settings,
                 const NodeBitmap& excluded);
 
-    /// Finds the cycles through start_node; one cycle can occur several times. Has none when there
-    /// are kMaxCyclesPerStartNode or more. Stops after 10 million steps with those found so far.
+    /// Finds the cycles through start_node. The same cycle can occur several times. Returns no
+    /// cycles when it finds kMaxCyclesPerStartNode. After 10 million steps it stops and returns
+    /// the cycles found so far.
     Result Run(uint64_t start_node);
 
   private:

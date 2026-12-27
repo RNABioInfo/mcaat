@@ -24,8 +24,8 @@ struct CasDetection {
         return kDetection;
     }
 
-    CasCassette upstream;      ///< the cassette in front of the array
-    CasCassette downstream;    ///< the cassette behind the array
+    CasCassette upstream;      ///< the cassette before the array
+    CasCassette downstream;    ///< the cassette after the array
     size_t profile_count = 0;  ///< profiles that the workflow found
 
   private:

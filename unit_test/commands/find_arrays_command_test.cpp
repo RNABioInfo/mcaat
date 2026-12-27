@@ -86,7 +86,7 @@ TEST_F(FindArraysCommandTest, ThreadCountDoesNotChangeTheArrays) {
     EXPECT_EQ(ArraysIn(dir_.Path("out4")), expected);
 }
 
-// F3: this deleted the graph the user passed with --graph.
+// F3: the cleanup deleted the graph the user passed with --graph.
 TEST_F(FindArraysCommandTest, CleanupKeepsTheGraphOfTheUser) {
     RunCommand({"--input-files", reads_, "--output-folder", out_, "--threads", "2", "--autoclean",
                 "false"});

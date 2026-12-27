@@ -5,7 +5,7 @@ description: Use when adding or updating a dependency, handling untrusted input,
 
 # Supply chain and security
 
-**Goal.** We know what we ship, and hostile input cannot do more than fail.
+**Goal.** We know what we ship, and hostile input can at most make a run fail.
 
 **Industry basis.** OpenSSF Scorecard, SLSA, NIST SSDF (SP 800-218), CycloneDX and SPDX, SEI CERT C++, CWE Top 25.
 

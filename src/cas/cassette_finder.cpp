@@ -55,8 +55,7 @@ std::vector<size_t> CassetteFinder::FindCandidateTypes(size_t profile_index) con
               << " profile=" << context_.library.Sizes()[profile_index].filename << std::endl;
     const auto types = context_.classifier.FirstGeneTypes().find(profile_index);
     if (types == context_.classifier.FirstGeneTypes().end()) {
-        std::cout << "  DEBUG: NO types found in first_gene_to_types_ for profile index "
-                  << profile_index << std::endl;
+        std::cout << "  DEBUG: No types found for profile index " << profile_index << std::endl;
         return {};
     }
 
@@ -133,8 +132,8 @@ double CassetteFinder::ScoreLength(const DetectedCasGene& gene, const std::strin
     if (factor == 0.0) {
         const ProfileSize& size = context_.library.Sizes()[gene.profile_index];
         std::cout << "  WARNING: " << label << " " << gene.gene_family << " AA length " << length
-                  << " wildly outside profile bounds [" << size.min_aa << "," << size.max_aa
-                  << "] - " << consequence << std::endl;
+                  << " far outside profile limits [" << size.min_aa << "," << size.max_aa << "] - "
+                  << consequence << std::endl;
     }
     return factor;
 }
@@ -149,7 +148,7 @@ bool CassetteFinder::HasPlausibleGap(const DetectedCasGene& previous, const Dete
     const int gap =
         delta - (direction == SearchDirection::kUpstream ? next.gene_length : previous.gene_length);
     if (gap >= min_gap && gap <= max_gap) return true;
-    std::cout << "  DEBUG: Gap out of range! delta=" << delta << " actual_gap=" << gap
+    std::cout << "  DEBUG: Gap out of range: delta=" << delta << " actual_gap=" << gap
               << " allowed=[" << min_gap << "," << max_gap << "]" << std::endl;
     return false;
 }

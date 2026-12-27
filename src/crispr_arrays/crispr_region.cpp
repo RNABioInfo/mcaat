@@ -9,8 +9,7 @@ namespace mcaat {
 
 namespace {
 
-/// Tarjan's algorithm. Uses an explicit stack, because paths in the graph can be longer than
-/// the call stack allows.
+/// Tarjan's algorithm with an explicit stack. Paths in the graph can be too long for recursion.
 class ComponentSearch {
   public:
     explicit ComponentSearch(const SDBG& sdbg) : sdbg_(sdbg) {}

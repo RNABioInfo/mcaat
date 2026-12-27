@@ -15,7 +15,7 @@ Run one module or one test:
 ./build-test/unit_test/mcaat_config_tests --gtest_filter='ArgumentParser.*'
 ```
 
-Add `-DSANITIZER=ON` to check memory errors and undefined behaviour.
+Add `-DSANITIZER=ON` to check for memory errors and undefined behaviour.
 
-Test data is generated in the tests with fixed seeds. Tests that protect a fixed defect name
-its ID in a comment (F1, F3, F4, F5, F6, F9, F12, `--thread`).
+The tests generate their data with fixed seeds. If a test covers a fixed bug, a comment gives
+the ID of the bug (F1, F3, F4, F5, F6, F9, F12, `--thread`).

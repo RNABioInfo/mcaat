@@ -9,7 +9,7 @@ namespace mcaat {
 
 namespace {
 
-/// Bounds the time spent in one tangled region.
+/// Limits the time spent in one tangled region.
 constexpr int kMaxSteps = 10000000;
 
 }  // namespace
@@ -62,8 +62,8 @@ void CycleSearch::Enter(uint64_t node) {
     levels_.push_back({SelectUsable(node, NeighborList::Outgoing(sdbg_, node)), max_length_});
 }
 
-/// Reports the current path for every visit at which the start node is a candidate. The start
-/// node stays a candidate, so a path can be reported once per visit.
+/// Records the current path as a cycle when the start node is a candidate. The start node stays a
+/// candidate, so every further visit records the same path again.
 CycleSearch::Step CycleSearch::EnterNextCandidate() {
     Level& level = levels_.back();
     for (int i = 0; i < level.candidates.size(); ++i) {
@@ -93,7 +93,7 @@ void CycleSearch::Leave() {
 }
 
 /// `node` reaches the start node in `way_back` steps. Allows longer paths into it and into the
-/// nodes before it, as long as the whole cycle keeps the maximum length.
+/// nodes before it, up to the maximum cycle length.
 void CycleSearch::RaiseLimits(uint64_t node, int way_back) {
     const phmap::flat_hash_set<uint64_t> on_path(path_.begin(), path_.end());
     std::vector<std::pair<uint64_t, int>> pending = {{node, way_back}};

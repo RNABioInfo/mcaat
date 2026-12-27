@@ -18,7 +18,7 @@ using ProfileTypes = std::map<size_t, std::vector<std::string>>;
 /// Loads the subtype rules and decides which subtype a set of Cas genes belongs to.
 class TypeClassifier {
   public:
-    /// A missing rules file gives a warning and no rules. Keeps a reference to library.
+    /// Prints a warning and loads no rules if the file is missing. Keeps a reference to library.
     TypeClassifier(const ProfileLibrary& library, const std::string& rules_csv_path);
 
     /// All rules in the order of the file.
@@ -32,7 +32,7 @@ class TypeClassifier {
         return first_gene_representatives_;
     }
 
-    /// The types of the first-gene profiles. A profile that fits most types has none.
+    /// The types of the first-gene profiles. Families common to most types are left out.
     const ProfileTypes& FirstGeneTypes() const { return first_gene_to_types_; }
 
     /// Best matching type of a finished cassette, or kUnknownType. Without candidate types, all
@@ -44,7 +44,7 @@ class TypeClassifier {
     /// True if the families contain enough mandatory genes and enough genes for the type.
     bool IsRuleSatisfied(size_t type_index, const std::set<std::string>& detected_families) const;
 
-    /// The candidate types that have the family. A family that is common to most types keeps all.
+    /// The candidate types that have the family. Returns all if the family is common to most types.
     std::vector<size_t> NarrowCandidateTypesByFamily(
         const std::vector<size_t>& candidate_type_indices,
         const std::string& detected_family) const;

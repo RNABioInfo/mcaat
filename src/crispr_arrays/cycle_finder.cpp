@@ -86,8 +86,8 @@ void CycleFinder::PruneGraph() {
 /// The cycles found depend on the order of the start nodes, because each result excludes its
 /// nodes from later searches. The order is therefore fixed: ascending node id. Threads search a
 /// batch ahead with the nodes excluded at the start of the batch. The results are then committed
-/// in order, and a search that read a node excluded meanwhile is repeated. So every committed
-/// result is exactly what a single thread would have found.
+/// in order. A search is repeated if it read a node that was excluded in the meantime. This gives
+/// the same cycles as a single thread.
 void CycleFinder::SearchBucket(const std::vector<uint64_t>& start_nodes) {
     excluded_.Clear();
     next_start_node_ = 0;
@@ -135,8 +135,7 @@ void CycleFinder::CommitBatch(const std::vector<uint64_t>& batch,
     }
 }
 
-/// Excludes the nodes of the cycles from later searches. Returns the ones that were not excluded
-/// before.
+/// Excludes the nodes of the cycles from later searches. Returns the newly excluded nodes.
 std::vector<uint64_t> CycleFinder::ExcludeNodes(const std::vector<NodePath>& cycles) {
     std::vector<uint64_t> added;
     for (const NodePath& cycle : cycles) {

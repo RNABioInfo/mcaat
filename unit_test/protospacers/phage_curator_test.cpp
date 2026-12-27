@@ -17,7 +17,7 @@ using namespace test_support;
 
 namespace {
 
-/// Paths of exactly 20 steps through nodes of almost any multiplicity.
+/// Paths of 20 steps through nodes of almost any multiplicity.
 constexpr BeamSearchOptions kTwentySteps = {20, 20, 10, {1, 1000}};
 
 /// The sequence lines of a FASTA file.

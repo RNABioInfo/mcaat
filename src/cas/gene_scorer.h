@@ -26,7 +26,7 @@ class GeneScorer {
                                               int start_codon_offset, size_t profile_index,
                                               SearchDirection direction) const;
 
-    /// Best normalized score of any reading frame, also of one with a wrong length. Not below 0.
+    /// Best normalized score of all reading frames, even those with a wrong length. At least 0.
     double ScoreForPrefilter(uint64_t start_node, int start_codon_offset,
                              size_t profile_index) const;
 

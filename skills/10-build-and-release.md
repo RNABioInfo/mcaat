@@ -11,11 +11,11 @@ description: Use when changing CMake, dependencies, Docker, install scripts or p
 
 ## Build
 
-1. **Targets, not globals.** `mcaat_core` (library), `megahit_core` (third party), `mcaat` (application), `mcaat_<module>_tests` (one test program per module).
+1. **Use targets instead of global settings.** `mcaat_core` (library), `megahit_core` (third party), `mcaat` (application), `mcaat_<module>_tests` (one test program per module).
 2. The binary stays at `build/mcaat`. `install.sh`, Docker and the readme depend on this path.
 3. Own sources are listed explicitly in `src/CMakeLists.txt`.
 4. Released binaries are portable: build them with `-DMCAAT_NATIVE=OFF`. `-march=native` is for local builds only.
-5. Downloads are pinned to a tag or commit. Tests are optional, so a normal build needs no extra download.
+5. Downloads are pinned to a tag or commit. Tests are optional, so a normal build does not download GoogleTest.
 6. Options are documented in the readme:
 
 | Option | Default | Purpose |

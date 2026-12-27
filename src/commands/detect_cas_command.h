@@ -8,7 +8,7 @@ namespace mcaat {
 /// Inputs, output and limits of one Cas gene detection.
 struct DetectCasOptions {
     std::string arrays_dir;    ///< folder with CRISPR_Arrays_*.txt
-    std::string graph_path;    ///< folder or prefix of the graph files
+    std::string graph_path;    ///< folder or path prefix of the graph
     std::string output_dir;    ///< receives CAS_Systems_*.txt
     std::string profiles_dir;  ///< HMM profiles, for example CasFinder-main/profiles
     std::string rules_csv;     ///< subtype rules, for example data/cas_rules.csv

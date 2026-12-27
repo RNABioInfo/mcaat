@@ -61,7 +61,7 @@ void CasWorkflow::ApplySensitivityMode(bool enabled) {
 }
 
 ArrayCassettes CasWorkflow::DetectAllCassettes(const std::vector<MappedArray>& arrays) {
-    std::cout << "DetectAllCassettesFromFiltered (" << arrays.size() << " filtered arrays)\n";
+    std::cout << "Searching for Cas genes around " << arrays.size() << " arrays\n";
     ResetBlockedNodes();
     for (const MappedArray& array : arrays) {
         BlockNodes(array.repeat_path);
@@ -91,8 +91,8 @@ void CasWorkflow::BlockNodes(const NodePath& nodes) {
     }
 }
 
-/// Searches upstream of the first and downstream of the last node of a repeat. One side after
-/// the other, because the search of one side already uses all threads.
+/// Searches upstream of the first and downstream of the last node of a repeat. The two
+/// searches run one after the other because each of them already uses all threads.
 std::vector<CasCassette> CasWorkflow::DetectAround(uint64_t first_node, uint64_t last_node) {
     std::vector<CasCassette> cassettes;
     for (const CasCassette& cassette :

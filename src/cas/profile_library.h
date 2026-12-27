@@ -54,7 +54,7 @@ class ProfileLibrary {
     FamilyProfiles family_to_profiles_;
     mutable std::vector<HmmProfile> loaded_profiles_;
 
-    /// char, not bool: `vector<bool>` is not thread-safe.
+    /// Uses char because `vector<bool>` is not thread-safe.
     mutable std::vector<char> profile_loaded_;
 };
 

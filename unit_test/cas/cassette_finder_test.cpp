@@ -24,7 +24,7 @@ TEST(CassetteFinder, NodePathSpellsTheGene) {
     const DetectedCasGene& gene = CasDetection::Instance().downstream.genes.at(0);
     const std::string& genome = locus.sequence;
     // The path starts at the node that contains the start codon, up to k - 3 bases before
-    // the gene, so compare with the gene and the 20 bases in front of it.
+    // the gene, so compare with the gene and the 20 bases before it.
     const size_t gene_start = genome.find(locus.downstream_gene);
     ASSERT_NE(gene_start, std::string::npos);
     const NodePath expected = SequenceToNodePath(

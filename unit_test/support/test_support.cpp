@@ -68,7 +68,8 @@ std::string GeneOf(const std::string& protein) {
     return gene + "TAA";
 }
 
-/// mt19937 is specified exactly; distributions are not, so take the bits directly.
+/// Takes the bits of mt19937 directly. The C++ standard fixes its output, but not the output of
+/// the distributions.
 char RandomBase(std::mt19937& random) {
     return "ACGT"[random() >> 30];
 }

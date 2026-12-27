@@ -16,7 +16,7 @@ class RunArtifacts {
     /// entries added later belong to the run.
     void CreateDirectory(const std::filesystem::path& directory);
 
-    /// Announces a file the run will write. A file that already exists is not registered.
+    /// Registers a file that the run will write. Does nothing if the file already exists.
     void TrackFile(const std::filesystem::path& file);
 
     /// Deletes everything this run created. Prints a warning for a path that cannot be deleted.

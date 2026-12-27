@@ -27,8 +27,8 @@ class CasWorkflow {
     CasWorkflow(const CasWorkflow&) = delete;             ///< members refer to each other
     CasWorkflow& operator=(const CasWorkflow&) = delete;  ///< members refer to each other
 
-    /// Sets parameters and limits for a more sensitive search. Switching it off restores the
-    /// limits, but not the parameters.
+    /// Sets the parameters and limits to the preset values of the sensitivity mode. Switching it
+    /// off restores the limits, but not the parameters.
     void ApplySensitivityMode(bool enabled = true);
 
     /// Cassettes around the repeats of the arrays, upstream first. Cassettes without genes and

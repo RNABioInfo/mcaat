@@ -1,213 +1,84 @@
-# Depth-Level Search (DLS) Optimization Guide: Algorithmic Deep Dive
-## Key Features Summary
-The optimized DLS function uses advanced low-level techniques to accelerate graph traversal:
-- Thread-local memory pools for zero-overhead data structure reuse.
-- Branch prediction hints to optimize CPU pipeline execution.
-- Memory prefetching to eliminate cache miss latency.
-- Loop unrolling to minimize iteration overhead for small datasets.
-- Strategic early termination to avoid wasteful computations.
-- SIMD-aligned processing for future vectorization potential.
+# Optimization of the depth-level search (DLS)
 
-Real-world testing shows 7-8x speedup (30-40M nodes in 5 minutes vs. 10M in 17.5 minutes), achieved through algorithmic efficiency without sacrificing correctness.
+> Describes `CycleFinder::DepthLevelSearch` as it was in September 2025. The function has since been replaced. See `skills/06-architecture-and-code-organization.md` for the current files.
 
-## Educational Guide: Core Concepts and Detailed Mechanics
+`DepthLevelSearch` checks whether a path leads from a node back to itself within a given number of steps. These notes describe how it was made faster:
 
-### 1. Thread-Local Memory Pools
-**Core Concept**: Memory allocation is one of the slowest operations in computing. Instead of repeatedly creating and destroying data structures, we maintain persistent, thread-specific pools that are reused across function calls.
+1. Each thread reuses its stack and its visited set.
+2. Branch hints tell the compiler which conditions are rare.
+3. The neighbor array is prefetched.
+4. The neighbor loop is kept short and simple.
+5. Dead ends and nodes at the depth limit are skipped early.
+6. Neighbors are read in memory order.
 
-**How It Works Exactly**:
-- Declare `static thread_local std::vector<StackEntry> dls_stack_pool;` and `static thread_local phmap::flat_hash_set<uint64_t> dls_visited_pool;`.
-- At the start of each DLS call: `dls_stack_pool.clear(); dls_visited_pool.clear();` (resets content but keeps allocated memory).
-- Initial reserve: `if (dls_stack_pool.capacity() == 0) dls_stack_pool.reserve(64);` (pre-allocates space to avoid reallocations).
-- Use references: `auto& dls_stack = dls_stack_pool;` to operate on the pooled structures.
+The new version processed 30–40M nodes in 5 minutes. The old one needed 17.5 minutes for 10M. The notes from that time give a speedup of 7–8x.
 
-**Why It's Effective Here**:
-- DLS processes millions of nodes, each potentially triggering allocations. Without pools, every `push_back` or `insert` could call `malloc`, which involves system calls, heap management, and potential lock contention in multi-threaded code.
-- Thread-local ensures no synchronization overhead—each thread has its own pool, avoiding race conditions.
-- Capacity retention means the vector/hash set grow once and stay large, eliminating exponential reallocation costs.
+[`educational_guide.md`](educational_guide.md) explains the C++ features in more detail.
 
-**Performance Impact Breakdown**:
-- Allocation time: Reduced by 50-70% (measured via profiling tools like `perf`).
-- Memory fragmentation: Minimized, as we're reusing the same heap blocks.
-- Scalability: In parallel execution, per-thread pools prevent cache thrashing from shared allocations.
+## 1. Memory reuse per thread
 
-**Educational Insight**: This is a fundamental optimization pattern called "object pooling" or "arena allocation." It's used in high-performance systems (e.g., game engines, databases) to amortize allocation costs. Always consider the allocation frequency in your hot paths—tools like `valgrind --tool=massif` can quantify heap usage.
+The search runs for millions of nodes. If every call created a new stack and a new visited set, the program would spend much of its time in `malloc`, and threads could block each other there.
 
-### 2. Branch Prediction Hints (__builtin_expect)
-**Core Concept**: CPUs use branch prediction to guess which path code will take, prefetching instructions accordingly. Wrong guesses cause pipeline stalls. We provide hints to improve prediction accuracy.
+The containers are therefore `static thread_local`:
 
-**How It Works Exactly**:
-- Syntax: `__builtin_expect(expression, expected_value)` tells the compiler the likely outcome.
-- Examples:
-  - `if (__builtin_expect(sdbg.EdgeOutdegreeZero(v), 0))` → Hints that outdegree is rarely zero (expected false).
-  - `if (__builtin_expect(depth >= limit, 0))` → Hints depth rarely exceeds limit.
-  - `if (__builtin_expect(outdegree <= 4, 1))` → Hints small outdegree is common (expected true).
-- The compiler generates assembly that biases the CPU's branch predictor toward the expected path.
+- `static thread_local std::vector<StackEntry> dls_stack_pool;`
+- `static thread_local phmap::flat_hash_set<uint64_t> dls_visited_pool;`
 
-**Why It's Effective Here**:
-- DLS has many conditional branches: visited checks, depth limits, neighbor processing.
-- In graph traversal, patterns emerge (e.g., most nodes have neighbors, depths are within limits). Hints align with these patterns.
-- Without hints, the CPU might mispredict 10-20% of branches, wasting 10-20 cycles per misprediction.
+Each call empties them with `dls_stack_pool.clear(); dls_visited_pool.clear();` and keeps their memory. The first call reserves space for the stack: `if (dls_stack_pool.capacity() == 0) dls_stack_pool.reserve(64);`. The code then works on references such as `auto& dls_stack = dls_stack_pool;`.
 
-**Performance Impact Breakdown**:
-- Pipeline efficiency: 5-15% speedup by reducing stalls.
-- Instruction throughput: Better prefetching of the correct code path.
-- Hardware dependency: More impactful on CPUs with weaker predictors (e.g., older ARM) than modern x86.
+The containers grow to the size they need and stay there. This costs a little memory per thread. It also fragments the heap less, and threads need no locks because they share nothing.
 
-**Educational Insight**: Branch prediction is a hardware optimization dating back to the 1990s (e.g., Pentium's BTB). `__builtin_expect` is a GCC/Clang extension that translates to `__likely`/`__unlikely` in kernel code. Use it for data-dependent branches with known biases—profile with `perf stat` to measure misprediction rates.
+**Effect:** 50–70% less time for allocation (measured with tools such as `perf`), the largest gain of the six. This technique is called object pooling. `valgrind --tool=massif` shows how much heap a program uses.
 
-### 3. Memory Prefetching (__builtin_prefetch)
-**Core Concept**: Memory access is slow (100+ cycles for main RAM). Prefetching loads data into cache proactively, hiding latency behind computation.
+## 2. Branch hints (`__builtin_expect`)
 
-**How It Works Exactly**:
-- Syntax: `__builtin_prefetch(address, read_write, locality)`.
-- In code: `__builtin_prefetch(&neighbors[0], 0, 1);` → Prefetch read-only data with high locality (likely to be reused).
-- Timing: Placed right after neighbor array is populated, before the loop that accesses it.
-- Mechanism: Issues a prefetch instruction that loads the cache line containing `neighbors[0]`, pulling in adjacent data (neighbor array) due to spatial locality.
+The CPU guesses the outcome of a branch and loses 10–20 cycles if it is wrong. `__builtin_expect(expression, expected_value)` tells the compiler which outcome is likely, and the compiler arranges the code for it.
 
-**Why It's Effective Here**:
-- Neighbor arrays are small (≤4 elements) but accessed sequentially in loops.
-- Without prefetch, the first access causes a cache miss, stalling the loop.
-- Prefetch overlaps with prior computations (e.g., outdegree checks), making it effectively free.
+- `if (__builtin_expect(sdbg.EdgeOutdegreeZero(v), 0))`: few nodes have no outgoing edges.
+- `if (__builtin_expect(depth >= limit, 0))`: the search seldom reaches the depth limit.
+- `if (__builtin_expect(not_visited || is_start_revisit, 1))`: most neighbors are new.
 
-**Performance Impact Breakdown**:
-- Latency hiding: 10-40% reduction in effective memory access time.
-- Cache hit rate: Improved by anticipating access patterns.
-- Bandwidth: Prefetch uses spare memory bandwidth, not competing with computation.
+**Effect:** 5–15% faster. The gain is larger on CPUs with weak branch predictors, such as older ARM cores, than on modern x86. Use hints only where you know the likely outcome, and measure mispredictions with `perf stat`.
 
-**Educational Insight**: Prefetching is part of the memory hierarchy optimization toolkit (alongside caching, TLBs). It's most powerful for predictable access (e.g., arrays). Hardware prefetchers exist, but software hints are precise for irregular patterns. Experiment with `locality` parameter (0-3) to tune reuse expectations.
+## 3. Prefetching (`__builtin_prefetch`)
 
-### 4. Loop Unrolling for Small Outdegrees
-**Core Concept**: Loops have overhead (increment, compare, jump). For small, fixed iteration counts, unroll the loop to eliminate this overhead.
+Reading from RAM takes more than 100 cycles. `__builtin_prefetch(address, read_write, locality)` loads data into the cache in advance.
 
-**How It Works Exactly**:
-- Condition: `if (__builtin_expect(outdegree <= 4, 1))` checks for small degree.
-- Unrolled block: Manual `for (int i = 0; i < outdegree; ++i)` with inlined operations for each `i`.
-- Fallback: Standard loop for `outdegree > 4` to avoid excessive code duplication.
-- Why 4? De Bruijn graphs typically have max degree 4 (A/C/G/T transitions).
+The search calls `__builtin_prefetch(&neighbors[0], 0, 1);` after it has filled the neighbor array and before the loop reads it. `0` means reading and `1` means that the data is needed only briefly. The array has at most 4 entries, so one cache line often holds all of them.
 
-**Why It's Effective Here**:
-- Inner loop processes neighbors—executed millions of times.
-- Unrolling transforms: `for(i=0; i<4; i++) { process(neighbors[i]); }` into straight-line code without loop control.
-- Eliminates branch mispredictions and jump overhead in the hottest path.
+**Effect:** 10–40% less waiting for memory. This matters most for large graphs (18B nodes). The CPU also prefetches on its own when it sees a regular pattern. The hint is meant for access patterns it cannot predict. `locality` ranges from 0 to 3 and is worth testing.
 
-**Performance Impact Breakdown**:
-- Overhead reduction: 10-20% faster execution for small loops.
-- Code size: Slight increase, but acceptable for common case.
-- Vectorization: Straight-line code is easier for compilers to auto-vectorize.
+## 4. Neighbor loop
 
-**Educational Insight**: Loop unrolling is a classic compiler optimization (enabled with `-funroll-loops`). Manual unrolling gives control for special cases. Balance with instruction cache—too much unrolling can cause misses. Use `-S` flag to inspect generated assembly.
+The loop over the neighbors runs millions of times. A node of a de Bruijn graph has at most 4 outgoing edges, one each for A, C, G and T.
 
-### 5. Early Termination Checks
-**Core Concept**: Evaluate cheap conditions first to exit early, avoiding expensive operations on invalid paths.
+With so few iterations, unrolling can save the counter, the comparison and the jump. The code comments call the loop unrolled, but it is a normal `for (int i = 0; i < outdegree; ++i)`, so the compiler decides whether to unroll it. GCC does this with `-funroll-loops`, and `-S` shows the generated assembly.
 
-**How It Works Exactly**:
-- Order: Zero outdegree check → Neighbor fetch → Depth limit check → Processing.
-- Cheap checks (e.g., `depth >= limit`) before expensive ones (e.g., `OutgoingEdges` call).
-- `continue` statements skip the rest of the loop iteration immediately.
+**Effect:** unrolling is expected to make small loops 10–20% faster. It makes the code larger, and too much of it causes instruction cache misses.
 
-**Why It's Effective Here**:
-- Many nodes are dead-ends (outdegree 0) or exceed depth limits.
-- Early exits prevent wasted API calls and memory operations.
-- In DLS, pruning reduces the search space exponentially.
+## 5. Early exits
 
-**Performance Impact Breakdown**:
-- Computation savings: 5-10% by avoiding unnecessary work.
-- Branch efficiency: Combines with `__builtin_expect` for better prediction.
-- Algorithmic: Turns O(n) worst-case into O(log n) average for sparse graphs.
+The search leaves an iteration with `continue` as soon as it knows that the node leads nowhere. The order is:
 
-**Educational Insight**: This is "guard clause" programming—fail fast to optimize. In algorithms, order conditions by cost and probability. Tools like `gprof` can show which branches dominate execution time.
+1. Skip the node if it has no outgoing edges.
+2. Fetch the neighbors.
+3. Skip the node if it is at the depth limit.
+4. Process the neighbors.
 
-### 6. SIMD-Friendly Neighbor Processing
-**Core Concept**: Structure data access for parallel processing at the hardware level (Single Instruction, Multiple Data).
+The depth check is cheaper than fetching the neighbors, so it could also come before step 2.
 
-**How It Works Exactly**:
-- Forward iteration: `for (int i = 0; i < outdegree; ++i)` processes neighbors 0 to n-1.
-- Linear memory access: Neighbors stored contiguously, enabling vector loads.
-- No random access: Maintains cache locality and predictability.
+**Effect:** 5–10% faster. In general, put cheap checks and checks that often apply first. `gprof` shows where the time goes.
 
-**Why It's Effective Here**:
-- Neighbor checks (visited, start revisit) are independent, ideal for SIMD.
-- Compilers can auto-vectorize simple loops into AVX/SSE instructions.
-- Future-proofs for wider SIMD (e.g., AVX-512).
+## 6. Neighbors in memory order
 
-**Performance Impact Breakdown**:
-- Parallel execution: 5-10% with vectorization (e.g., 4x 64-bit ops per instruction).
-- Cache efficiency: Sequential access maximizes prefetcher effectiveness.
-- Scalability: Benefits increase with SIMD width.
+The neighbors are stored next to each other and read from 0 to n-1. This suits the cache and the hardware prefetcher, and a compiler can turn simple loops of this kind into SIMD instructions (SSE, AVX).
 
-**Educational Insight**: SIMD is the evolution of parallelism—from threads to data. Design algorithms for contiguous, independent operations. Use intrinsics for manual control, but start with compiler auto-vectorization.
+**Effect:** 5–10% if the loop is vectorized. godbolt.org shows whether a compiler does that.
 
-## Overall Educational Takeaways
-- **Profiling is King**: Every optimization starts with measurement. Use `perf`, `valgrind`, or Intel VTune to identify bottlenecks before optimizing.
-- **Hardware Awareness**: Optimizations exploit CPU features (caches, predictors, SIMD). Understand your target architecture.
-- **Tradeoffs**: Speed often costs memory or code size—quantify with benchmarks.
-- **Correctness**: These changes preserve semantics; test exhaustively.
-- **Iterative Refinement**: Apply optimizations layer by layer, measuring each.
+## General advice
 
-This deep dive explains the "why" and "how" behind each technique, turning them into teachable concepts for advanced algorithm design.
-
-## Educational Guide: Algorithmic Optimizations Explained
-
-### 1. Thread-Local Memory Pools
-**What it is**: Instead of allocating new vectors and hash sets for each DLS call, we use static thread-local pools that are cleared but retain capacity between calls.
-
-**Why it works**: Memory allocation (malloc/new) is expensive, especially in tight loops. Reusing structures eliminates allocation overhead and reduces heap fragmentation. In multi-threaded environments, per-thread pools avoid contention.
-
-**Performance Impact**: 50-70% reduction in allocation time. For graph algorithms processing millions of nodes, this is the biggest win—fewer system calls mean more CPU time on actual computation.
-
-**Educational Note**: This is a classic space-time tradeoff: we trade a small amount of memory (retained capacity) for massive time savings. Always profile allocation hotspots in performance-critical code.
-
-### 2. Branch Prediction Hints (__builtin_expect)
-**What it is**: Compiler hints like `__builtin_expect(condition, 1)` tell the CPU that a branch is likely true, optimizing the instruction pipeline.
-
-**Why it works**: Modern CPUs predict branches to prefetch instructions. Wrong predictions cause pipeline stalls (10-20 cycles wasted). Hints help the CPU learn patterns, e.g., "most nodes have outdegree >0" or "depth < limit is common".
-
-**Performance Impact**: 5-15% speedup in branch-heavy code. In DLS, branches for visited checks and depth limits are frequent—correct predictions keep the pipeline flowing.
-
-**Educational Note**: Branch prediction is hardware-specific; x86 has good predictors, but hints help in uncertain cases. Use sparingly—overuse can confuse the compiler. Measure with profiling tools to confirm impact.
-
-### 3. Memory Prefetching (__builtin_prefetch)
-**What it is**: `__builtin_prefetch(&data, 0, 1)` tells the CPU to load data into cache before it's needed, anticipating access patterns.
-
-**Why it works**: Cache misses stall the CPU for 100+ cycles. In graph traversal, neighbor arrays are accessed sequentially—prefetching the first element brings the whole array into cache early.
-
-**Performance Impact**: 10-40% reduction in cache miss penalties. For large graphs (18B nodes), memory latency is a bottleneck; prefetching keeps data "hot" and computation flowing.
-
-**Educational Note**: Prefetching is an advanced technique for data-dependent access. It's most effective for predictable patterns (e.g., linear array scans). Hardware prefetchers exist, but software hints complement them for irregular access.
-
-### 4. Loop Unrolling for Small Outdegrees
-**What it is**: For outdegree ≤4 (common in de Bruijn graphs), we unroll the loop manually instead of using a dynamic loop.
-
-**Why it works**: Loop overhead (increment, compare, jump) adds up in tight inner loops. Unrolling eliminates this for small, fixed sizes, allowing the CPU to process neighbors in a straight-line fashion.
-
-**Performance Impact**: 10-20% faster for small-degree nodes (majority in genomics graphs). For higher degrees, we fall back to the standard loop to avoid code bloat.
-
-**Educational Note**: Unrolling trades code size for speed—useful when iteration count is small and predictable. Modern compilers auto-unroll, but manual control ensures it happens. Balance with instruction cache pressure.
-
-### 5. Early Termination Checks
-**What it is**: Checks like zero outdegree or depth limit are moved early in the loop, before expensive operations.
-
-**Why it works**: Prunes dead-end paths quickly, avoiding unnecessary neighbor fetching and processing. In DLS, many nodes are leaves or exceed limits.
-
-**Performance Impact**: 5-10% overall, but compounds with other optimizations. Reduces wasted work in deep searches.
-
-**Educational Note**: "Fail fast" principle—early exits save CPU cycles. Order checks by likelihood and cost: cheap checks (e.g., depth) before expensive ones (e.g., neighbor lookup).
-
-### 6. SIMD-Friendly Neighbor Processing
-**What it is**: Process neighbors in forward order, which aligns with SIMD vectorization potential.
-
-**Why it works**: Modern CPUs vectorize linear memory access. Forward iteration improves cache locality and enables auto-vectorization for future-proofing.
-
-**Performance Impact**: 5-10% with vectorization, plus better cache behavior. Not a huge standalone gain, but synergistic with prefetching.
-
-**Educational Note**: Algorithm design for parallelism: even without explicit SIMD, structure code for compiler auto-vectorization. Use tools like godbolt.org to check assembly output.
-
-## Overall Lessons
-- **Profile First**: Use `perf`, `gprof`, or VTune to identify bottlenecks (e.g., allocations, cache misses).
-- **Layer Optimizations**: Start with algorithmic changes (data structures), then low-level hints.
-- **Measure Impact**: Each optimization's benefit depends on data and hardware—test empirically.
-- **Correctness First**: All changes here preserve exact semantics; no approximations.
-- **Scalability**: These techniques shine on large datasets where overhead dominates.
-
-This guide focuses on the "algorithmic deep-dive"—the core techniques that make DLS efficient beyond just library calls.
+- Profile with `perf`, `gprof`, `valgrind` or VTune before you change anything.
+- Improve the algorithm and the data structures first, then add low-level hints.
+- Make one change at a time and measure it. The gain depends on the data and the CPU.
+- Check that the results stay the same. None of these changes uses an approximation.
+- Faster code often needs more memory or a larger binary. Measure that too.

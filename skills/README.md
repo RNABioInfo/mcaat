@@ -1,6 +1,6 @@
 # MCAAT development standards
 
-One file per quality category. Each file gives the goal, the industry standards it is based on, the rules, measurable gates and a checklist.
+One file per quality category. Each file gives the goal, the industry standards it is based on, the rules and measurable gates. Most also have a checklist.
 
 **How to use them.** Before a change, read the files that match it. Before a merge, go through their checklists. `04-testing.md` applies to every change.
 
@@ -9,7 +9,7 @@ One file per quality category. Each file gives the goal, the industry standards 
 | [01](01-algorithmic-correctness.md) | Algorithmic correctness | Use when changing cycle finding, spacer extraction, Cas scoring or protospacer search, or any other code that decides scientific output. |
 | [02](02-reliability-and-data-safety.md) | Reliability and data safety | Use when code creates, overwrites or deletes files, handles errors, or decides an exit code. |
 | [03](03-command-line-interface.md) | Command-line interface | Use when adding or changing an option, a subcommand, help text, a settings-file key or an exit code. |
-| [04](04-testing.md) | Testing | Use for every code change: how to write, name, place and run tests. |
+| [04](04-testing.md) | Testing | Use for every code change. Covers how to write, name, place and run tests. |
 | [05](05-continuous-integration-and-static-analysis.md) | Continuous integration and static analysis | Use when changing CI, compiler warnings, sanitizers, formatting or linting. |
 | [06](06-architecture-and-code-organization.md) | Architecture and code organization | Use when adding a file, module or dependency between modules, or when a file grows too large. |
 | [07](07-cpp-coding-style.md) | C++ coding style | Use when writing or reviewing C++ code. |

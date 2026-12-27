@@ -14,13 +14,13 @@ namespace mcaat {
 
 namespace {
 
-/// Share of the cycles that contain a repeat node.
+/// A repeat node occurs in at least this share of the cycles.
 constexpr double kMinRepeatShare = 0.9;
 
 /// A node seen while walking through the repeat of a cycle.
 struct RepeatStep {
     uint64_t node;
-    bool in_repeat;  ///< false for the spacer node right behind the repeat
+    bool in_repeat;  ///< false for the spacer node right after the repeat
 };
 
 NodeCounts CountNodes(const std::vector<NodePath>& cycles) {
@@ -33,7 +33,7 @@ NodeCounts CountNodes(const std::vector<NodePath>& cycles) {
     return counts;
 }
 
-/// Walks through the repeat of a cycle, which starts behind the first spacer node. The repeat may
+/// Walks through the repeat of a cycle, which starts after the first spacer node. The repeat may
 /// wrap around the end of the cycle, so the walk goes through the cycle twice:
 /// SSSRRRSSS SSSRRRSSS or RRRSSSRRR RRRSSSRRR.
 template <typename IsRepeatNode>
@@ -125,7 +125,7 @@ size_t RepeatExtension(const SDBG& sdbg, const std::vector<NodePath>& cycles, Di
     return 0;
 }
 
-/// The most frequent text; empty without texts.
+/// The most frequent text; empty when there are none.
 std::string MostCommon(const std::vector<std::string>& texts) {
     std::unordered_map<std::string, int> counts;
     for (const std::string& text : texts) {
@@ -145,16 +145,15 @@ std::string MostCommon(const std::vector<std::string>& texts) {
 
 ReadFiles SplitInputFiles(const Settings& settings) {
     const std::string& files = settings.input_files;
-    // Not SplitWords(): everything behind the first space is the second path, as in older versions.
+    // Not SplitWords(): everything after the first space is the second path, as in older versions.
     const size_t space = files.find(' ');
     if (space == std::string::npos) {
-        std::cout << "  ▸ Only one fastq file provided located at " << files << std::endl;
+        std::cout << "  ▸ Reads from one FASTQ file: " << files << std::endl;
         return {files, std::nullopt};
     }
     const std::string first = files.substr(0, space);
     const std::string second = files.substr(space + 1);
-    std::cout << "  ▸ Two fastq files provided located at " << first << " and " << second
-              << std::endl;
+    std::cout << "  ▸ Reads from two FASTQ files: " << first << " and " << second << std::endl;
     return {Trim(first, kWhitespace), Trim(second, kWhitespace)};
 }
 
@@ -234,7 +233,7 @@ CrisprSystem ReconstructSystem(const SDBG& sdbg, const std::vector<NodePath>& or
     for (size_t i = 0; i < repeats.size(); ++i) {
         if (repeats[i] == system.repeat) system.sequence += repeats[i] + system.spacers[i];
     }
-    // An array ends with a repeat. That one is often mutated, so the consensus stands in for it.
+    // An array ends with a repeat that is often mutated, so the consensus is used here.
     system.sequence += system.repeat;
     return system;
 }

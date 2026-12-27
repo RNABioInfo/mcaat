@@ -15,7 +15,7 @@ namespace {
 
 using Arguments = std::vector<std::string>;
 
-/// What a command line leads to.
+/// Result of running a command line.
 struct Outcome {
     int exit_code;
     std::string error;

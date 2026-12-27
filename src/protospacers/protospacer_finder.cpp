@@ -129,7 +129,7 @@ GroupedPaths ProtospacerFinder::FindProtospacerPaths(const SpacerNodeSets& entri
     return GroupPaths(path_to_spacer);
 }
 
-/// Neighbors of the spacer on one side that belong neither to it nor start another spacer.
+/// Neighbors on one side of the spacer, without its own nodes and first nodes of other spacers.
 std::set<uint64_t> ProtospacerFinder::FindOuterNodes(const std::set<uint64_t>& spacer_nodes,
                                                      Direction direction) const {
     std::set<uint64_t> outer_nodes;

@@ -16,9 +16,9 @@ description: Use when adding or changing an option, a subcommand, help text, a s
 3. **One meaning per option.** Long options use `--kebab-case`. Aliases are allowed only for backward compatibility or a common slip (`--thread`), and are documented.
 4. **Precedence:** command line, then settings file, then default. The three are never merged for one setting.
 5. **Every accepted option does something.** Remove or implement options without effect.
-6. **Name the unit** in the help and in the variable: `ram_gb`, `host_mem_bytes`. Convert in exactly one place.
-7. **Help is generated from the real defaults**, so it cannot drift from the code.
-8. `--help` prints to stdout and exits 0. `--version` does the same once it exists; it is not implemented yet.
+6. **Name the unit** in the help and in the variable: `ram_gb`, `host_mem_bytes`. Convert in one place.
+7. **Help is generated from the real defaults**, so it always matches the code.
+8. `--help` prints to stdout and exits 0. `--version` is not implemented yet and should do the same.
 
 ### Exit codes
 
@@ -30,8 +30,8 @@ description: Use when adding or changing an option, a subcommand, help text, a s
 ### `--threads` contract
 
 - Accepts a whole number from 1 to the number of hardware threads. `--thread` is an alias.
-- Applies to **every** parallel section of the run, including graph building.
-- Changes run time only. It never changes results (see `01-algorithmic-correctness.md`).
+- Applies to every parallel section of the run, including graph building.
+- Changes only the run time. The results stay the same (see `01-algorithmic-correctness.md`).
 - Default: hardware threads − 2, at least 1.
 
 ## Metrics and gates

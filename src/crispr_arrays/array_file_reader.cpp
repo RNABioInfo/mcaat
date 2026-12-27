@@ -15,7 +15,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-/// Text without blanks at the end. Text of only blanks is returned as it is.
+/// Removes blanks at the end. Text that contains only blanks is returned unchanged.
 std::string TrimRight(const std::string& text) {
     const size_t last = text.find_last_not_of(kWhitespace);
     return last == std::string::npos ? text : text.substr(0, last + 1);

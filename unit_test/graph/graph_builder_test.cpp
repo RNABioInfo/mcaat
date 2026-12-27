@@ -1,6 +1,9 @@
 #include "graph/graph_builder.h"
 
+#include <cstdlib>
 #include <gtest/gtest.h>
+#include <string>
+#include <vector>
 
 #include "graph/graph_types.h"
 #include "graph/sequence_to_path.h"
@@ -33,7 +36,33 @@ TEST(GraphBuilder, GraphIsTheSameForEveryThreadCount) {
     }
 }
 
-// F9: MEGAHIT takes --host_mem in bytes; "2.000000" meant two bytes.
+TEST(GraphBuilder, ShowsTheMegahitLogOnRequest) {
+    const std::vector<std::string> reads = TileReads(RandomDna(8, 300));
+    const char* const previous = std::getenv("MCAAT_SHOW_MEGAHIT_LOG");
+    const std::string saved = previous == nullptr ? "" : previous;
+
+    unsetenv("MCAAT_SHOW_MEGAHIT_LOG");
+    testing::internal::CaptureStderr();
+    {
+        const TestGraph graph(reads);
+    }
+    EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
+
+    setenv("MCAAT_SHOW_MEGAHIT_LOG", "1", 1);
+    testing::internal::CaptureStderr();
+    {
+        const TestGraph graph(reads);
+    }
+    EXPECT_NE(testing::internal::GetCapturedStderr(), "");
+
+    if (previous == nullptr) {
+        unsetenv("MCAAT_SHOW_MEGAHIT_LOG");
+    } else {
+        setenv("MCAAT_SHOW_MEGAHIT_LOG", saved.c_str(), 1);
+    }
+}
+
+// F9: MEGAHIT takes --host_mem in bytes, so it read "2.000000" as two bytes.
 TEST(GraphBuilder, PassesMemoryLimitInBytes) {
     Settings settings = ValidSettings("out");
     settings.ram = 2.0;

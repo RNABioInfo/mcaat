@@ -1,5 +1,6 @@
 #include "graph/graph_builder.h"
 
+#include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
@@ -21,20 +22,27 @@ namespace fs = std::filesystem;
 
 namespace {
 
-/// 1 keeps every k-mer; rare ones are filtered later by their multiplicity.
+/// 1 keeps every k-mer. Rare ones are filtered later by their multiplicity.
 constexpr int kMinKmerFrequency = 1;
 
 constexpr char kSeparator[] = "\n-----------------------------------------\n";
 
+/// Set this environment variable to see MEGAHIT's log and its error messages.
+constexpr char kShowLogVariable[] = "MCAAT_SHOW_MEGAHIT_LOG";
+
 /// Sends stderr to /dev/null and restores it, also when an exception is thrown.
+/// Does nothing when kShowLogVariable is set.
 class StderrSilencer {
   public:
-    StderrSilencer() : saved_(dup(STDERR_FILENO)) {
+    StderrSilencer() {
+        if (std::getenv(kShowLogVariable) != nullptr) return;
+        saved_ = dup(STDERR_FILENO);
         const int devnull = open("/dev/null", O_WRONLY);
         dup2(devnull, STDERR_FILENO);
         close(devnull);
     }
     ~StderrSilencer() {
+        if (saved_ == kNotSaved) return;
         dup2(saved_, STDERR_FILENO);
         close(saved_);
     }
@@ -42,7 +50,9 @@ class StderrSilencer {
     StderrSilencer& operator=(const StderrSilencer&) = delete;
 
   private:
-    int saved_;
+    static constexpr int kNotSaved = -1;
+
+    int saved_ = kNotSaved;
 };
 
 /// Path prefix of MEGAHIT's binary copy of the reads.
@@ -101,12 +111,11 @@ void BuildReadLibrary(const Settings& settings) {
 /// Runs MEGAHIT's read2sdbg, see main_read2sdbg in libs/megahit/src/main_sdbg_build.cpp.
 void RunRead2Sdbg(const Read2SdbgOption& options) {
     if (options.host_mem == 0) {
-        throw std::runtime_error(
-            "Could not start the graph construction: Please specify the host memory!");
+        throw std::runtime_error("Could not build the graph: the memory limit (--ram) is 0");
     }
 
     SeqPkgWithSolidMarker reads;
-    // Each stage is a block of its own, so its memory is free before the next one starts.
+    // Each stage has its own block, so its memory is freed before the next one starts.
     {
         Read2SdbgS1 find_solid_kmers(options, &reads);
         if (options.solid_threshold > 1) {

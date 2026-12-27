@@ -183,11 +183,11 @@ ArrayBuilder::SpacersByRepeat ArrayBuilder::MergeSimilarSpacers(
         entry = entry->second.size() < kMinSpacersPerArray ? spacers_by_repeat.erase(entry)
                                                            : std::next(entry);
     }
-    std::cout << "  ▸ Arrays before merge: " << spacers_by_repeat.size() << std::endl;
+    std::cout << "  ▸ Arrays before filtering: " << spacers_by_repeat.size() << std::endl;
     return spacers_by_repeat;
 }
 
-/// Cycles can start inside of the repeat. The missing start is then at the end of all spacers
+/// Cycles can start inside the repeat. The missing start is then at the end of all spacers
 /// and is moved from there to the repeat.
 CrisprArray ArrayBuilder::BuildArray(const std::string& repeat,
                                      std::vector<std::string> spacers) const {

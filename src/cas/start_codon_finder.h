@@ -15,7 +15,7 @@ namespace mcaat {
 /// Finds start codons with a long enough reading frame around a graph node.
 class StartCodonFinder {
   public:
-    /// blocked_nodes: nodes of the arrays, never entered. Empty means no blocked node.
+    /// blocked_nodes: nodes of the arrays, which the search never enters. May be empty.
     /// The caller owns the vector and may refill it between searches.
     StartCodonFinder(const SDBG& sdbg, const std::vector<bool>& blocked_nodes)
         : sdbg_(sdbg), blocked_nodes_(blocked_nodes) {}

@@ -3,7 +3,7 @@
 
 namespace mcaat {
 
-/// Entry point of the default command: reads or graph in, CRISPR arrays out.
+/// Entry point of the default command, which finds CRISPR arrays in reads or in a graph.
 int RunFindArrays(int argc, char** argv);
 
 }  // namespace mcaat

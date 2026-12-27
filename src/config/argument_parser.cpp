@@ -20,10 +20,10 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr int kMaxTypoDistance = 3;
-/// Left to the system by default.
+/// Threads left to the system by default.
 constexpr size_t kReservedThreads = 2;
 constexpr double kDefaultRamShare = 0.95;
-/// When the system memory cannot be read.
+/// Used when the system memory cannot be read.
 constexpr double kFallbackRamGb = 4.0;
 constexpr int kHelpUsageWidth = 33;
 
@@ -55,18 +55,19 @@ std::string WithDefault(const std::string& description, const std::string& value
 
 std::vector<Option> RunOptions() {
     return {
-        {{kGraphOption}, kPathValue, "Pre-built SDBG graph folder (skips construction)", "graph"},
+        {{kGraphOption}, kPathValue, "Folder or path prefix of an existing graph", "graph"},
         {{"--output-folder", "--output_folder"},
          kPathValue,
-         WithDefault("Output directory", "mcaat_run_TIMESTAMP"),
+         WithDefault("Folder for the results", "mcaat_run_<date>_<time>"),
          "output-folder"},
         {{"--ram"},
          "<amount>",
-         WithDefault("Memory limit, at least 1G: B/K/M/G suffix", "95% system"),
+         WithDefault("Memory limit for building the graph, at least 1G. Units: B, K, M, G",
+                     "95% of system RAM"),
          "ram"},
         {{"--threads", "--thread"},
          "<num>",
-         WithDefault("Thread count; changes speed, not results", "CPU threads - 2"),
+         WithDefault("Number of threads. Does not affect the results", "CPU threads - 2"),
          "threads"},
     };
 }
@@ -85,15 +86,16 @@ std::vector<Option> SearchOptions() {
                       "cycle-max-length"),
         number_option("--cycle-min-length", "Minimum cycle length", cycle.cycle_min_length,
                       "cycle-min-length"),
-        number_option("--threshold-multiplicity", "Edge multiplicity cutoff",
+        number_option("--threshold-multiplicity",
+                      "Start the search only at k-mers seen more often than this",
                       cycle.threshold_multiplicity, "threshold-multiplicity"),
         {{"--low-abundance"},
          kSwitchValue,
-         WithDefault("Keep edges seen only once", OnOff(cycle.low_abundance)),
+         WithDefault("Keep k-mers seen only once", OnOff(cycle.low_abundance)),
          "low-abundance"},
         {{"--autoclean"},
          kSwitchValue,
-         WithDefault("Remove intermediate files after run", OnOff(defaults.autoclean)),
+         WithDefault("Remove the intermediate files after the run", OnOff(defaults.autoclean)),
          "autoclean"},
         number_option("--min-spacer-len", "Minimum spacer length", dna.spacer_min_length,
                       "spacer-min-length"),
@@ -106,7 +108,7 @@ std::vector<Option> SearchOptions() {
     };
 }
 
-/// All options that take exactly one value, in the order of the help.
+/// All options that take one value, in the order of the help.
 const std::vector<Option>& ValueOptions() {
     static const std::vector<Option> kOptions = [] {
         std::vector<Option> options = RunOptions();
@@ -115,9 +117,9 @@ const std::vector<Option>& ValueOptions() {
         }
         // These two are not keys of the settings file, see ApplyOption().
         options.push_back(
-            {{kBenchmarkOption}, "<file>", "Expected sequences (stored, not used yet)", ""});
+            {{kBenchmarkOption}, "<file>", "File with expected sequences. Not used yet", ""});
         options.push_back(
-            {{kSettingsOption}, kPathValue, "Key=value settings file (CLI overrides)", ""});
+            {{kSettingsOption}, kPathValue, "Settings file. Command-line options override it", ""});
         return options;
     }();
     return kOptions;
@@ -164,7 +166,7 @@ const NamedOption* FindOption(const std::vector<NamedOption>& options, const std
     throw std::runtime_error("Missing value for " + option);
 }
 
-/// Walks through the arguments behind the program name.
+/// Walks through the arguments after the program name.
 class ArgumentReader {
   public:
     ArgumentReader(int argc, const char* const argv[])
@@ -180,7 +182,7 @@ class ArgumentReader {
         return Next();
     }
 
-    /// The one or more values of an option that takes a list.
+    /// All values of an option that takes a list.
     std::vector<std::string> NextValues(const std::string& option) {
         std::vector<std::string> values;
         while (HasNext() && !StartsWith(arguments_[next_], "-")) {
@@ -254,7 +256,7 @@ void ApplyOptions(ArgumentReader reader, Settings& settings) {
 double DefaultRamGb() {
     const double ram_gb = TotalSystemRamGb() * kDefaultRamShare;
     if (ram_gb >= kMinRamGb) return ram_gb;
-    std::cerr << "Warning: could not read system RAM, defaulting to 4G\n";
+    std::cerr << "Warning: could not read the system RAM, using 4G\n";
     return kFallbackRamGb;
 }
 
@@ -308,9 +310,9 @@ std::string HelpText() {
         "  mcaat --graph <path> [options]\n"
         "  mcaat detect-cas-genes --help\n"
         "  mcaat phage-curate --help\n"
-        "\nInput (one required):\n" +
+        "\nInput (reads or a graph):\n" +
         HelpLine("--input-files <file1> [file2]",
-                 "One or two FASTA/FASTQ files (plain or gzipped)");
+                 "One or two FASTA or FASTQ files, plain or gzipped");
     for (const Option& option : ValueOptions()) {
         text += HelpLine(option.names.front() + " " + option.value_name, option.description);
         if (option.names.front() == kGraphOption) text += "\nOptions:\n";

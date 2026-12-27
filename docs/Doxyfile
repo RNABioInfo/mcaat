@@ -23,7 +23,7 @@ SORT_MEMBER_DOCS       = NO
 # Include guards and OpenMP pragmas need no expansion of macros.
 MACRO_EXPANSION        = NO
 
-# An undocumented public item or a wrong reference is an error, so the reference stays complete.
+# Doxygen fails on undocumented public items and broken references.
 EXTRACT_ALL            = NO
 WARN_IF_UNDOCUMENTED   = YES
 WARN_NO_PARAMDOC       = NO

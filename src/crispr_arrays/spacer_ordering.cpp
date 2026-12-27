@@ -75,13 +75,13 @@ std::vector<uint32_t> ListPlaceableCycles(const UniqueNodes& unique_nodes) {
     return cycles;
 }
 
-/// The cycle that a node belongs to alone, otherwise kOutsideCycles.
+/// The only cycle that contains the node. kOutsideCycles when there is no such cycle.
 uint32_t CycleOf(uint64_t node, const UniqueNodes& unique_nodes) {
     const auto found = unique_nodes.find(node);
     return found == unique_nodes.end() ? kOutsideCycles : found->second;
 }
 
-/// Every pair of cycles in the read, not only neighbors: benchmarks gave better orders this way.
+/// All pairs of cycles in the read. Benchmarks gave worse orders with neighboring cycles only.
 std::vector<Constraint> ListCyclePairs(const NodePath& read, const UniqueNodes& unique_nodes) {
     std::vector<uint32_t> visited;
     for (const uint64_t node : read) {
@@ -97,7 +97,7 @@ std::vector<Constraint> ListCyclePairs(const NodePath& read, const UniqueNodes& 
     return pairs;
 }
 
-/// The first change of cycle in a read that starts and ends inside of cycles.
+/// The first change of cycle in a read that starts and ends inside cycles.
 std::optional<Constraint> FindFirstTransition(const NodePath& read,
                                               const UniqueNodes& unique_nodes) {
     const uint32_t first = CycleOf(read.at(0), unique_nodes);
@@ -158,7 +158,7 @@ struct ConsistentConstraints {
     CycleScores scores;
 };
 
-/// Removes constraints between cycles that are not in the spanning forest. Each removed one
+/// Removes constraints between cycles that are not in the spanning forest. Each removed constraint
 /// lowers the score of the cycle it points to.
 ConsistentConstraints RemoveContradictions(const std::vector<Constraint>& constraints,
                                            CycleScores scores) {
@@ -214,7 +214,8 @@ class CycleSorter {
                            [&](const auto& entry) { return entry.first.after == cycle; });
     }
 
-    /// Adds the share of the best score in all scores to the sum of the confidences.
+    /// Removes the candidate with the highest score and adds its share of all scores to the
+    /// confidence sum.
     uint32_t TakeBestCandidate() {
         auto best = candidates_.begin();
         float best_score = std::numeric_limits<float>::lowest();

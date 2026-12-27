@@ -11,14 +11,14 @@ description: Use when changing cycle finding, spacer extraction, Cas scoring or 
 
 ## Standards
 
-1. **State the contract.** Every algorithm documents its input, output, complexity, limits and what happens at each limit. A limit that drops results must be reported to the user, never applied silently.
-2. **Deterministic by construction.** Output MUST NOT depend on thread count, scheduling, hash order or pointer values.
+1. **State the contract.** Every algorithm documents its input, output, complexity, limits and what happens at each limit. A limit that drops results must be reported to the user.
+2. **Deterministic output.** Output MUST NOT depend on thread count, scheduling, hash order or pointer values.
    - Process work items in a defined order, normally ascending node id.
    - Threads may compute speculatively, but results are committed in that order.
    - Break ties explicitly. Do not rely on `unordered_map` iteration for anything written to disk.
 3. **No unexplained constants.** A threshold is a named constant or a setting, with its unit and the reason for its value. Take `k` from the graph instead of repeating 23.
 4. **Integer safety.** Node ids are `uint64_t` everywhere. Check a divisor for zero. Do not narrow an id to `int`.
-5. **Check against an independent truth.** Use synthetic data with planted answers, a slow reference implementation, or a mathematical property. "It looks right" is not evidence.
+5. **Check against an independent truth.** Use synthetic data with planted answers, a slow reference implementation, or a mathematical property.
 6. **Separate a refactor from a behaviour change.** A refactor gives byte-identical output. A behaviour change states what changed and why in the changelog.
 
 ## Metrics and gates

@@ -22,7 +22,7 @@ constexpr double kImpossible = -std::numeric_limits<double>::infinity();
 /// Order of the emission columns in a HMMER3 file.
 constexpr std::string_view kAminoAcids = "ACDEFGHIKLMNPQRSTVWY";
 
-/// The lines of a profile file with a reading position.
+/// The lines of a profile file and the current position in it.
 class LineReader {
   public:
     explicit LineReader(std::istream& in) {
@@ -65,7 +65,7 @@ std::vector<double> ParseScoreLine(const std::string& line) {
     return scores;
 }
 
-/// Log probabilities behind the label of a line. Throws if one of them is not a number.
+/// Log probabilities after the label of a line. Throws if one of them is not a number.
 std::vector<double> ParseMatchEmissions(const std::vector<std::string>& tokens) {
     std::vector<double> emissions;
     for (size_t i = 1; i < tokens.size() && i <= kAminoAcids.size(); ++i) {
@@ -82,7 +82,7 @@ std::vector<double> ReadScoreLine(LineReader& reader) {
     return scores;
 }
 
-/// Reads one line of insert emissions. An incomplete line gives none.
+/// Reads one line of insert emissions. Returns nothing for an incomplete line.
 std::vector<double> ReadInsertEmissions(LineReader& reader) {
     std::vector<double> scores = ReadScoreLine(reader);
     scores.resize(scores.size() >= kAminoAcids.size() ? kAminoAcids.size() : 0);
@@ -130,7 +130,7 @@ double LogOdds(const std::vector<double>& emissions, const std::vector<double>& 
     return ValueOr(emissions, amino_acid, kImpossible) - ValueOr(background, amino_acid, uniform);
 }
 
-/// True for the line that names the emission columns. The states begin behind it.
+/// True for the line that names the emission columns. The states begin after it.
 bool IsColumnHeader(const std::string& line) {
     return StartsWith(line, "HMM") && line.find('A') != std::string::npos;
 }

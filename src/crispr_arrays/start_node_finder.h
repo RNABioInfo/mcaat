@@ -17,8 +17,8 @@ namespace mcaat {
 using StartNodeBuckets = std::map<int, std::vector<uint64_t>, std::greater<int>>;
 
 /// Finds the nodes where a cycle search can start: frequent nodes with several predecessors
-/// that lie on a cycle of at most about cycle_max_length nodes (the probe accepts up to two more;
-/// CycleSearch applies the exact limit).
+/// that lie on a short cycle. The cycle can have up to two nodes more than cycle_max_length.
+/// CycleSearch applies the exact limit.
 /// The result does not depend on the thread count.
 StartNodeBuckets FindStartNodes(const SDBG& sdbg, const Settings::CycleFinderSettings& settings,
                                 int threads);

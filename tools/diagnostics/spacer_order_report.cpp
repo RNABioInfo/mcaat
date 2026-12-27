@@ -51,7 +51,7 @@ struct InputSize {
 };
 
 void PrintElapsed(const Stopwatch& stopwatch) {
-    std::cout << "\n⏳ Time elapsed: " << std::fixed << std::setprecision(2) << stopwatch.Seconds()
+    std::cout << "\nTime elapsed: " << std::fixed << std::setprecision(2) << stopwatch.Seconds()
               << " seconds" << std::endl;
 }
 
@@ -59,7 +59,7 @@ std::vector<Subproblem> SelectSubproblems(const std::vector<NodePath>& reads, SD
                                           const std::vector<NodePath>& cycles) {
     const std::vector<CrisprRegion> regions =
         ExtractCrisprRegions(sdbg, cycles, reads.front().size());
-    std::cout << "  🔄 Filtering subproblems:" << std::endl;
+    std::cout << "  ▸ Filtering subproblems:" << std::endl;
     std::vector<Subproblem> subproblems;
     for (const CrisprRegion& region : regions) {
         Subproblem subproblem{region, SelectReads(region, reads),
@@ -69,17 +69,17 @@ std::vector<Subproblem> SelectSubproblems(const std::vector<NodePath>& reads, SD
         if (subproblem.reads.empty() || subproblem.cycles.size() < kMinCyclesPerRegion) continue;
         subproblems.push_back(std::move(subproblem));
     }
-    std::cout << "  ✅ Filtered out " << regions.size() - subproblems.size() << "/"
-              << regions.size() << " subproblems" << std::endl;
+    std::cout << "  ▸ Filtered out " << regions.size() - subproblems.size() << "/" << regions.size()
+              << " subproblems" << std::endl;
     return subproblems;
 }
 
 void PrintSubproblem(const Subproblem& subproblem, const InputSize& input) {
-    std::cout << "      🛈 Graph with " << subproblem.region.nodes.size() << " nodes and "
+    std::cout << "      ▸ Graph with " << subproblem.region.nodes.size() << " nodes and "
               << subproblem.region.edge_count << " edges" << std::endl;
-    std::cout << "      🛈 Reads with " << subproblem.reads.size() << "/" << input.reads << " used"
+    std::cout << "      ▸ Reads: " << subproblem.reads.size() << "/" << input.reads << " used"
               << std::endl;
-    std::cout << "      🛈 Cycles with " << subproblem.cycles.size() << "/" << input.cycle_nodes
+    std::cout << "      ▸ Cycles: " << subproblem.cycles.size() << "/" << input.cycle_nodes
               << " used" << std::endl;
 }
 
@@ -101,11 +101,11 @@ std::optional<CrisprSystem> SolveSubproblem(const Subproblem& subproblem, const 
     const std::vector<NodePath> ordered_cycles =
         ArrangeCycles(order.cycle_indices, subproblem.cycles);
     if (ordered_cycles.size() < kMinOrderedCycles) {
-        std::cout << "      ▸ Node order is to short and is not processed further" << std::endl;
+        std::cout << "      ▸ Too few ordered cycles, skipping this region" << std::endl;
         return std::nullopt;
     }
 
-    std::cout << "      ▸ Starting the filter process:" << std::endl;
+    std::cout << "      ▸ Reconstructing the array:" << std::endl;
     CrisprSystem system = ReconstructSystem(sdbg, ordered_cycles);
     system.confidence_cycle_resolution = order.constraint_confidence;
     system.confidence_topological_sort = order.sort_confidence;
@@ -128,13 +128,14 @@ std::vector<std::string> ReadBenchmarkSequences(const std::string& path) {
     return sequences;
 }
 
-/// Prints the comparison of one system. Returns the similarity (0 to 1), or nothing without match.
+/// Prints the comparison of one system. Returns the similarity (0 to 1), or nothing when there is
+/// no match.
 std::optional<float> CompareWithBenchmark(const CrisprSystem& system,
                                           const std::vector<std::string>& benchmark) {
     // Several systems may choose the same sequence, so the similarity is an upper bound.
     const std::string expected = FindMostSimilarSequence(system.sequence, benchmark);
     if (expected.empty()) {
-        std::cout << "    ▸ No expected match for sequence: " << system.sequence << std::endl;
+        std::cout << "    ▸ No benchmark match for sequence: " << system.sequence << std::endl;
         return std::nullopt;
     }
     const float similarity = StringSimilarity(system.sequence, expected);
@@ -162,15 +163,12 @@ ConfidenceLevel LevelOf(const CrisprSystem& system) {
 }
 
 void PrintLegend() {
-    std::cout << "Each result has their own confidence score that can give some guidance of how "
-                 "accurate the prediction is.\n"
-                 "Take these predictions with a grain of salt:\n"
-                 "  🔴: Many uncertainties, e.g. no clear repeat sequence, high spacer "
-                 "contradictions\n"
-                 "  🟠: Some uncertainties, e.g. some spacer positions are unclear and were "
-                 "intuitively guessed\n"
+    std::cout << "Each result is a prediction. The color shows how reliable it is:\n"
+                 "  🔴: Many uncertainties, e.g. no clear repeat or contradicting spacer "
+                 "positions\n"
+                 "  🟠: Some uncertainties, e.g. some spacer positions are guessed\n"
                  "  🟡: Minor uncertainties\n"
-                 "  🟢: Highly confident with the result\n"
+                 "  🟢: High confidence\n"
                  "\n"
                  "----------------------------------------------"
               << std::endl;
@@ -202,7 +200,7 @@ std::vector<CrisprSystem> OrderSpacers(const std::vector<NodePath>& reads, SDBG&
     }
     const std::vector<Subproblem> subproblems = SelectSubproblems(reads, sdbg, cycles);
 
-    std::cout << "  🔄 Solving " << subproblems.size() << " subproblems..." << std::endl;
+    std::cout << "  ▸ Solving " << subproblems.size() << " subproblems..." << std::endl;
     const InputSize input{reads.size(), CountCycleNodes(cycles)};
     std::vector<CrisprSystem> systems;
     for (size_t i = 0; i < subproblems.size(); ++i) {
@@ -212,7 +210,7 @@ std::vector<CrisprSystem> OrderSpacers(const std::vector<NodePath>& reads, SDBG&
             systems.push_back(std::move(*system));
         }
     }
-    std::cout << "  ✅ Completed each subproblem" << std::endl;
+    std::cout << "  ▸ Solved all subproblems" << std::endl;
     PrintElapsed(stopwatch);
     return systems;
 }
@@ -220,8 +218,8 @@ std::vector<CrisprSystem> OrderSpacers(const std::vector<NodePath>& reads, SDBG&
 void PrintBenchmarkComparison(const Settings& settings, const std::vector<CrisprSystem>& systems) {
     const Stopwatch stopwatch;
     const std::vector<std::string> benchmark = ReadBenchmarkSequences(settings.benchmark_file);
-    std::cout << "  ▸ " << systems.size() << " crispr sequences are found and benchmarked using "
-              << benchmark.size() << " sequences" << std::endl;
+    std::cout << "  ▸ Comparing " << systems.size() << " CRISPR sequences with " << benchmark.size()
+              << " benchmark sequences" << std::endl;
 
     size_t unmatched = 0;
     float similarity_sum = 0.0;
@@ -236,7 +234,7 @@ void PrintBenchmarkComparison(const Settings& settings, const std::vector<Crispr
     const float average = similarity_sum / static_cast<float>(systems.size() - unmatched);
     std::cout << "  ▸ The average sequence similarity is " << std::fixed << std::setprecision(2)
               << (average * kPercent) << "% with " << unmatched << "/" << systems.size()
-              << " ignored" << std::endl;
+              << " without a match" << std::endl;
     PrintElapsed(stopwatch);
 }
 

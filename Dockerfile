@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y \
 
 WORKDIR /app
 
-# Clone your repo
+# Download the source code
 RUN git clone --recurse-submodules https://github.com/RNABioInfo/mcaat.git .
 
 RUN mkdir build && cd build && \

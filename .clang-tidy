@@ -1,4 +1,4 @@
-# The one naming scheme of this code base (Google C++ Style Guide).
+# Naming rules of MCAAT (Google C++ Style Guide).
 Checks: '-*,readability-identifier-naming,google-build-using-namespace,google-global-names-in-headers,modernize-use-nullptr,modernize-use-override,readability-braces-around-statements'
 HeaderFilterRegex: '/(src|tools|unit_test)/(cas|commands|config|crispr_arrays|graph|io|protospacers|diagnostics|support)/'
 FormatStyle: file

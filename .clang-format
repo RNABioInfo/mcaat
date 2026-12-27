@@ -1,4 +1,4 @@
-# The one format of this code base. Run: clang-format -i <files>
+# Code format of MCAAT. Run: clang-format -i <files>
 BasedOnStyle: Google
 Language: Cpp
 Standard: c++17

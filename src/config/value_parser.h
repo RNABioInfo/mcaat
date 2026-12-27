@@ -8,18 +8,18 @@
 
 namespace mcaat {
 
-/// GB are binary: 2^30 bytes.
+/// One GB is 2^30 bytes.
 constexpr double kBytesPerGb = 1024.0 * 1024.0 * 1024.0;
 
 /// One line of a key=value file.
 struct KeyValue {
     std::string key;    ///< with dashes instead of underscores
-    std::string value;  ///< text behind the first '='
+    std::string value;  ///< text after the first '='
 };
 
 /// How a key=value file marks comments and which characters are trimmed.
 struct KeyValueSyntax {
-    std::vector<std::string> comment_markers;  ///< the rest of a line behind a marker is ignored
+    std::vector<std::string> comment_markers;  ///< text after a marker is ignored
     std::string whitespace;                    ///< characters to trim
 };
 

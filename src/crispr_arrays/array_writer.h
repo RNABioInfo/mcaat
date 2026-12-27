@@ -11,9 +11,10 @@ namespace mcaat {
 /// Start of the names of all array files.
 constexpr char kArrayFilePrefix[] = "CRISPR_Arrays_";
 
-/// Writes the arrays to `CRISPR_Arrays_<n>.txt` in the folder. Starts a new file before an array
-/// that would bring the current one above 10000 lines without its header. Writes one file with only
-/// a header when there are no arrays. A file that cannot be written is not reported.
+/// Writes the arrays to `CRISPR_Arrays_<n>.txt` in the folder. Starts a new file when the
+/// next array would bring the current file above 10000 lines, not counting the header. Without
+/// arrays, it writes one file that contains only the header. It does not report files that it
+/// cannot write.
 ///
 /// Format of one array, read back by array_file_reader:
 ///

@@ -31,7 +31,7 @@ TEST(PhageCurateCommand, RequiresItsInputs) {
                  std::runtime_error);
 }
 
-// F5 and F6 together: the command returned nothing, and with F5 alone wrong bases.
+// F5 and F6: the command found nothing. With only F5 fixed, it wrote wrong bases.
 TEST(PhageCurateCommand, WritesRealPhageSequence) {
     const CrisprLocus locus(700, 6, 600);
     const std::string phage = RandomDna(801, 1500) + locus.spacers[2] + RandomDna(802, 1500);

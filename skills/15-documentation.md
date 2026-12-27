@@ -16,7 +16,7 @@ description: Use when behaviour, options, defaults, outputs or the build change.
 3. Keep the four kinds apart: tutorial, task guide, reference, background.
 4. Every command in the documentation is copied from a run that worked.
 5. Plain language, short sentences, units with every number.
-6. Say what a tool does **not** do, and mark experimental commands.
+6. Say what a tool does not do, and mark experimental commands.
 7. Every public item in a header has a Doxygen comment, as described in `07-cpp-coding-style.md`. It names limits, units and errors that the signature does not show.
 
 ## Where things are

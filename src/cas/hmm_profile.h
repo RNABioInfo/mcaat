@@ -17,7 +17,7 @@ enum class ProfileTransition {
     kDeleteToDelete   ///< delete -> delete
 };
 
-/// Log probabilities of one match state and the insert state behind it.
+/// Log probabilities of one match state and the insert state after it.
 struct ProfileState {
     std::vector<double> match_emissions;   ///< one per amino acid
     std::vector<double> insert_emissions;  ///< one per amino acid

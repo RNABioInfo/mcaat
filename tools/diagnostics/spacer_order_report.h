@@ -11,7 +11,7 @@
 
 namespace mcaat {
 
-// Reports for developers. No program calls them yet, only the unit tests do.
+// Reports for developers. So far they only run in the unit tests.
 
 /// Finds the reads that touch a cycle, as node paths, and prints how many there are.
 std::vector<NodePath> FindReadsOfCycles(const std::vector<NodePath>& cycles,

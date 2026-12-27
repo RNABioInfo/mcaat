@@ -13,7 +13,7 @@
 
 namespace mcaat {
 
-// Building blocks of the spacer order report. No program calls them yet, only the unit tests do.
+// Helpers of the spacer order report. So far they only run in the unit tests.
 
 /// The read files of a run. The second one exists only for paired reads.
 struct ReadFiles {

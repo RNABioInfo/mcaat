@@ -33,24 +33,25 @@ constexpr char kUsage[] =
     "\nUsage: mcaat detect-cas-genes --arrays <dir> --graph <path>"
     " --profiles-dir <dir> --rules-csv <file> [options]\n\n"
     "Required:\n"
-    "  --arrays <dir>          Folder with CRISPR_Arrays_*.txt (MCAAT output)\n"
-    "  --graph  <path>         SDBG graph directory or prefix from a previous run\n"
-    "  --profiles-dir <dir>    HMM profiles folder (CasFinder-main/profiles/)\n"
-    "                          Must contain *.hmm files\n"
-    "  --rules-csv <file>      Type classification rules (mcaat/data/cas_rules.csv)\n\n"
+    "  --arrays <dir>          MCAAT output folder with CRISPR_Arrays_*.txt\n"
+    "  --graph  <path>         Folder or path prefix of the graph from the same run\n"
+    "  --profiles-dir <dir>    Folder with HMM profiles (*.hmm), for example\n"
+    "                          CasFinder-main/profiles/\n"
+    "  --rules-csv <file>      Rules for the Cas types (mcaat/data/cas_rules.csv)\n\n"
     "Optional:\n"
-    "  --output-folder <dir>   Output directory  [default: <arrays_dir>/cas_detection]\n"
-    "  --config <file>         Key=value config; CLI flags override config values\n\n"
-    "Config keys (--config file):\n"
+    "  --output-folder <dir>   Folder for the results  [default: <arrays_dir>/cas_detection]\n"
+    "  --config <file>         File with key=value lines. Command-line options\n"
+    "                          override it\n\n"
+    "Keys of the --config file:\n"
     "  profiles-dir=<path>         same as --profiles-dir\n"
     "  rules-csv=<path>            same as --rules-csv\n"
-    "  min-normalized-score=0.15   Minimum HMM score per position (bits)\n"
-    "  beam-width=50               Beam width for graph traversal\n"
-    "  intergenic-max=2000         Max intergenic gap (bp)\n"
-    "  intergenic-min=-100         Min intergenic gap (bp, negative allows overlaps)\n"
-    "  max-cassette-bp=40000       Max cassette span (bp)\n"
-    "  max-genes=10                Max genes per cassette\n"
-    "  sensitivity=false           Enable sensitivity mode (lower thresholds)\n\n";
+    "  min-normalized-score=0.15   Minimum HMM score in bits per position\n"
+    "  beam-width=50               Paths kept while a gene is followed in the graph\n"
+    "  intergenic-max=2000         Largest gap between two genes in bp (no effect yet)\n"
+    "  intergenic-min=-100         Smallest gap in bp, negative for overlaps (no effect yet)\n"
+    "  max-cassette-bp=40000       Largest span of a cassette in bp (no effect yet)\n"
+    "  max-genes=10                Largest number of genes per cassette (no effect yet)\n"
+    "  sensitivity=false           Use preset values for score, beam width and limits\n\n";
 
 using ConfigSetter = void (*)(DetectCasOptions& config, const std::string& value);
 
@@ -115,7 +116,7 @@ void RequireValidConfig(const DetectCasOptions& config) {
         throw std::runtime_error("profiles-dir does not exist: " + config.profiles_dir);
     }
     if (!fs::is_directory(config.profiles_dir)) {
-        throw std::runtime_error("profiles-dir is not a directory: " + config.profiles_dir);
+        throw std::runtime_error("profiles-dir is not a folder: " + config.profiles_dir);
     }
     if (!ContainsHmmProfile(config.profiles_dir)) {
         throw std::runtime_error("profiles-dir contains no .hmm files: " + config.profiles_dir +
@@ -125,7 +126,7 @@ void RequireValidConfig(const DetectCasOptions& config) {
         throw std::runtime_error("rules-csv does not exist: " + config.rules_csv);
     }
     if (!fs::exists(config.arrays_dir)) {
-        throw std::runtime_error("arrays dir does not exist: " + config.arrays_dir);
+        throw std::runtime_error("arrays folder does not exist: " + config.arrays_dir);
     }
 }
 
@@ -145,7 +146,7 @@ std::vector<MappedArray> MapArrays(const DetectCasOptions& config, const SDBG& s
     std::cout << "      " << arrays.size() << " arrays mapped"
               << "  (" << stopwatch << " s)\n\n";
     if (arrays.empty()) {
-        std::cout << "  No arrays found in " << config.arrays_dir << " — nothing to detect.\n\n";
+        std::cout << "  No arrays found in " << config.arrays_dir << ".\n\n";
     }
     return arrays;
 }

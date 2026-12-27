@@ -47,5 +47,10 @@ jobs:
       run: |
         cmake -S . -B build-test -DCMAKE_BUILD_TYPE=Release -DMCAAT_BUILD_TESTS=ON -DSANITIZER=${{ matrix.sanitizer }}
         cmake --build build-test -j 4
+    - name: Processor
+      run: lscpu | grep -E "Model name|Flags"
     - name: Unit tests
+      env:
+        MCAAT_SHOW_MEGAHIT_LOG: 1
+        UBSAN_OPTIONS: print_stacktrace=1
       run: ctest --test-dir build-test --output-on-failure -j 4

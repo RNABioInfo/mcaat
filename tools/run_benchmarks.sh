@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Measures run time and memory of mcaat on a finished graph for several thread counts.
+# Measures run time and memory of mcaat on an existing graph for several thread counts.
 # Writes one CSV row per run: threads,run,elapsed_s,max_rss_kb,cycles
 set -euo pipefail
 
@@ -9,7 +9,7 @@ Usage: $0 --binary PATH --graph PATH --threads LIST -o OUTCSV [--runs N]
 
 Options:
     --binary PATH     Path to the mcaat program
-    --graph PATH      Folder or prefix of a pre-built graph
+    --graph PATH      Folder or path prefix of an existing graph
     --threads LIST    Comma-separated thread counts, for example 1,4,8,24
     --runs N          Number of runs per thread count (default: 3)
     -o OUTCSV         Output CSV file (overwritten)

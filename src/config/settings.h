@@ -21,10 +21,10 @@ struct SettingCheck {
     std::string text;    ///< the value when valid, otherwise what is wrong with it
 };
 
-/// Everything a run of the default command can be configured with.
+/// All settings of the default command.
 struct Settings {
     std::string input_files;     ///< one or two paths, separated by a space
-    std::string graph_input;     ///< folder or prefix of a pre-built graph, skips the build step
+    std::string graph_input;     ///< folder or path prefix of an existing graph to use
     double ram = 0.0;            ///< memory budget in GB, 0 until a default is chosen
     size_t threads = 0;          ///< 0 until a default is chosen
     std::string output_folder;   ///< empty until chosen by command line, settings file or default
@@ -37,7 +37,7 @@ struct Settings {
     /// Limits of the cycle search.
     struct CycleFinderSettings {
         uint64_t threshold_multiplicity = 20;  ///< start nodes need a higher multiplicity
-        bool low_abundance = false;  ///< keep edges seen only once: rarer arrays, more false ones
+        bool low_abundance = false;  ///< keep edges seen once: finds rarer arrays, more false ones
         int cycle_max_length = 100;  ///< in nodes, inclusive
         int cycle_min_length = 46;   ///< in nodes, exclusive
     } cycle_finder_settings;         ///< limits of the cycle search

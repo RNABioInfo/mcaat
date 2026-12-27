@@ -120,31 +120,31 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j 8
 
 ./build/mcaat --input-files reads_R1.fastq.gz reads_R2.fastq.gz --output-folder results</code></pre>
-<p>The detected arrays are in <code>results/CRISPR_Arrays_1.txt</code>. The default parameters are a suitable starting point for most data sets.</p>
+<p>The detected arrays are in <code>results/CRISPR_Arrays_1.txt</code>. Start with the default values. They work for most data sets.</p>
 </section>
 
 <section id="installation">
 <h3>Installation</h3>
 <h4>From source</h4>
-<p>MCAAT is developed for Linux. Compilation requires Git, CMake 3.16 or later, a C++17 compiler with OpenMP, and the development files of zlib and bzip2 (on Debian and Ubuntu <code>zlib1g-dev</code> and <code>libbz2-dev</code>).</p>
+<p>MCAAT runs on Linux. To compile it you need Git, CMake 3.16 or later, a C++17 compiler with OpenMP, and the development files of zlib and bzip2 (on Debian and Ubuntu <code>zlib1g-dev</code> and <code>libbz2-dev</code>).</p>
 <pre tabindex="0"><code>git clone --recurse-submodules https://github.com/RNABioInfo/mcaat.git
 cd mcaat
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j 8
 ./build/mcaat --help</code></pre>
-<p>If the repository was cloned without <code>--recurse-submodules</code>, run <code>git submodule update --init --recursive</code> first. On Debian and Ubuntu, <code>./install.sh</code> installs the dependencies with <code>sudo apt-get</code> and compiles the program; <code>./install.sh --install</code> also copies it to <code>/usr/local/bin</code>.</p>
-<p>By default the executable is optimized for the processor of the build machine. If it will run on other machines, such as the nodes of a cluster, add <code>-DMCAAT_NATIVE=OFF</code> to the first <code>cmake</code> command.</p>
+<p>If you cloned the repository without <code>--recurse-submodules</code>, run <code>git submodule update --init --recursive</code> first. On Debian and Ubuntu, <code>./install.sh</code> installs the dependencies with <code>sudo apt-get</code> and compiles the program; <code>./install.sh --install</code> also copies it to <code>/usr/local/bin</code>.</p>
+<p>The program is optimized for the computer on which you compile it. If you want to run it on other computers, such as the nodes of a cluster, add <code>-DMCAAT_NATIVE=OFF</code> to the first <code>cmake</code> command.</p>
 <h4>Verification</h4>
-<p>The unit tests are compiled on request. The first configuration downloads GoogleTest.</p>
-<pre tabindex="0"><code>cmake -S . -B build-test -DMCAAT_BUILD_TESTS=ON
+<p>To check your installation, compile and run the unit tests. The first command downloads GoogleTest and fmt.</p>
+<pre tabindex="0"><code>cmake -S . -B build-test -DCMAKE_BUILD_TYPE=Release -DMCAAT_BUILD_TESTS=ON
 cmake --build build-test -j 8
 ctest --test-dir build-test --output-on-failure</code></pre>
 <h4>Docker</h4>
-<p>Images are available from <a href="https://hub.docker.com/r/feeka94/mcaat">Docker Hub</a>.</p>
+<p>You can download images from <a href="https://hub.docker.com/r/feeka94/mcaat">Docker Hub</a>.</p>
 <pre tabindex="0"><code>docker run --rm -v "$(pwd)":/data feeka94/mcaat:1.0.1 \
   --input-files /data/reads_R1.fastq.gz /data/reads_R2.fastq.gz \
   --output-folder /data/results</code></pre>
-<p class="note"><strong>Version note.</strong> Images up to 1.0.1 (July 2026) were built before the corrections listed in the <a href="https://github.com/RNABioInfo/mcaat/blob/master/CHANGELOG.md">changelog</a> under “Unreleased”. Their options and results can differ from this manual. Compile from source to obtain the behaviour described here.</p>
+<p class="note"><strong>Version note.</strong> Images up to 1.0.1 (July 2026) were built before the corrections listed in the <a href="https://github.com/RNABioInfo/mcaat/blob/master/CHANGELOG.md">changelog</a> under “Unreleased”. Their options and results can differ from this manual. For the version described here, compile MCAAT from source.</p>
 </section>
 
 <section id="usage">
@@ -153,15 +153,15 @@ ctest --test-dir build-test --output-on-failure</code></pre>
 <p>MCAAT accepts one or two files in FASTA or FASTQ format, uncompressed or compressed with gzip. Paths must not contain spaces.</p>
 <pre tabindex="0"><code>mcaat --input-files reads_R1.fastq.gz reads_R2.fastq.gz \
       --output-folder results --ram 64G --threads 16</code></pre>
-<p>For single-end or merged reads, give one file. With two files, the reads of both contribute to the graph; pairing information is not used for array detection.</p>
-<p>A damaged gzip file is currently not reported as an error. Verify compressed input with <code>gzip -t</code> before the analysis.</p>
+<p>For single-end or merged reads, give one file. With two files, MCAAT uses the reads of both, but it ignores which reads form a pair.</p>
+<p>MCAAT does not notice a damaged gzip file. Check your files with <code>gzip -t</code> first.</p>
 <h4>Analysis of an existing graph</h4>
-<p>Graph construction can be skipped if a graph is available. To keep the graph of a run, set <code>--autoclean false</code>. It can then be analysed again with other detection parameters:</p>
+<p>If you already have a graph, MCAAT does not need to build it again. To keep the graph of a run, set <code>--autoclean false</code>. Then you can search it again with other parameters:</p>
 <pre tabindex="0"><code>mcaat --input-files reads.fastq.gz --output-folder run1 --autoclean false
 mcaat --graph run1/graph --output-folder run2 --threshold-multiplicity 10</code></pre>
-<p><code>--graph</code> takes either the folder that contains <code>graph.sdbg_info</code> or the path prefix of the graph files. The files of an existing graph are never modified or removed.</p>
+<p><code>--graph</code> takes either the folder that contains <code>graph.sdbg_info</code> or the path prefix of the graph files. MCAAT never changes or deletes the files of an existing graph.</p>
 <h4>Settings file</h4>
-<p>Parameters can be stored in a text file with one <code>key=value</code> pair per line and passed with <code>--settings</code>. Options on the command line take precedence. Text after <code>#</code> or <code>//</code> is ignored.</p>
+<p>You can write the parameters into a text file, one <code>key=value</code> per line, and pass it with <code>--settings</code>. An option on the command line replaces the value in the file. Text after <code>#</code> or <code>//</code> is a comment.</p>
 <pre tabindex="0"><code># run.conf
 input-files=/data/R1.fastq.gz /data/R2.fastq.gz
 output-folder=results/run1
@@ -170,15 +170,15 @@ threads=26
 threshold-multiplicity=20
 autoclean=false</code></pre>
 <pre tabindex="0"><code>mcaat --settings run.conf</code></pre>
-<p>Keys correspond to the option names without the leading dashes, with one exception: the length limits are named <code>spacer-min-length</code>, <code>spacer-max-length</code>, <code>repeat-min-length</code> and <code>repeat-max-length</code>. An unknown key produces a warning.</p>
+<p>The keys are the option names without the dashes. Only the length limits have other names: <code>spacer-min-length</code>, <code>spacer-max-length</code>, <code>repeat-min-length</code> and <code>repeat-max-length</code>. MCAAT warns you about unknown keys.</p>
 <h4>Exit status</h4>
-<p>The program returns 0 on success and 1 if an option is unknown or a value is invalid. Settings are checked before any file is written.</p>
+<p>The program returns 0 on success and 1 on an error, such as an unknown option or an invalid value. It checks all settings before it writes any file.</p>
 </section>
 
 <section id="parameters">
 <h3>Parameters</h3>
 <div class="table-wrap"><table>
-<caption>Input, output and execution. Either <code>--input-files</code> or <code>--graph</code> is required.</caption>
+<caption>Input, output and execution.</caption>
 <thead><tr><th>Option</th><th>Default</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td><code>--input-files</code></td><td>none</td><td>One or two read files</td></tr>
@@ -188,7 +188,7 @@ autoclean=false</code></pre>
 <tr><td><code>--ram</code></td><td>95% of system memory</td><td>Memory limit for graph construction, at least <code>1G</code>. Suffixes: <code>B</code>, <code>K</code>, <code>M</code>, <code>G</code></td></tr>
 <tr><td><code>--threads</code></td><td>all but two</td><td>Number of threads. Does not affect the results</td></tr>
 <tr><td><code>--autoclean</code></td><td>true</td><td>Remove the intermediate files created by the run</td></tr>
-<tr><td><code>--benchmark</code></td><td>none</td><td>File with expected sequences. The path is recorded in <code>parameters.json</code>; no comparison is performed yet</td></tr>
+<tr><td><code>--benchmark</code></td><td>none</td><td>File with expected sequences. MCAAT only saves the path in <code>parameters.json</code>; it does not compare anything yet</td></tr>
 <tr><td><code>--help</code></td><td></td><td>Show all options</td></tr>
 </tbody></table></div>
 
@@ -199,7 +199,7 @@ autoclean=false</code></pre>
 <tr><td><code>--cycle-min-length</code></td><td>46</td><td>Lower limit of the combined length of repeat and spacer. Cycles must be longer than this value</td></tr>
 <tr><td><code>--cycle-max-length</code></td><td>100</td><td>Upper limit of the combined length of repeat and spacer</td></tr>
 <tr><td><code>--threshold-multiplicity</code></td><td>20</td><td>A start node must occur more often than this value</td></tr>
-<tr><td><code>--low-abundance</code></td><td>false</td><td>Keep edges that were observed only once</td></tr>
+<tr><td><code>--low-abundance</code></td><td>false</td><td>Keep k-mers that were seen only once</td></tr>
 <tr><td><code>--min-repeat-len</code></td><td>23</td><td>Minimum length of the consensus repeat</td></tr>
 <tr><td><code>--max-repeat-len</code></td><td>55</td><td>Maximum length of the consensus repeat</td></tr>
 <tr><td><code>--min-spacer-len</code></td><td>23</td><td>Minimum spacer length. Applied before repeat bases at the end of the spacer are trimmed</td></tr>
@@ -207,9 +207,9 @@ autoclean=false</code></pre>
 </tbody></table></div>
 
 <h4>When to change a value</h4>
-<p><strong>Start-node multiplicity.</strong> The repeat occurs once per spacer unit, so its multiplicity is approximately the sequencing depth of the organism multiplied by the number of repeats in the array. With the default of 20, a short array in an organism of low depth may not be considered. A lower value increases sensitivity, at the cost of longer run time and more candidates that are not CRISPR arrays.</p>
-<p><strong>Low-abundance mode.</strong> Most edges observed once result from sequencing errors. Retaining them can recover spacers at a depth of about 3–5×, but in simulated reads with sequencing errors it also increased the number of false spacers considerably. Use this mode for targeted analyses, and verify the additional spacers.</p>
-<p><strong>Cycle length.</strong> If longer repeats or spacers are expected, increase <code>--cycle-max-length</code> together with the corresponding repeat or spacer limit. A repeat of 40 bp with spacers of 65 bp, for example, exceeds the default maximum of 100.</p>
+<p><strong>Start-node multiplicity.</strong> The repeat occurs once per spacer unit, so its multiplicity is approximately the sequencing depth of the organism multiplied by the number of repeats in the array. With the default of 20, MCAAT can miss a short array in an organism with low depth. A lower value finds more arrays, but the run takes longer and more of the results are not CRISPR arrays.</p>
+<p><strong>Low-abundance mode.</strong> Most k-mers that occur only once come from sequencing errors. If you keep them, MCAAT can find spacers at a depth of about 3–5×. In our simulated reads with sequencing errors, it also reported many more false spacers. Use this mode only when you need it, and check the additional spacers.</p>
+<p><strong>Cycle length.</strong> If you expect longer repeats or spacers, increase <code>--cycle-max-length</code> together with the corresponding repeat or spacer limit. A repeat of 40 bp with spacers of 65 bp, for example, exceeds the default maximum of 100.</p>
 </section>
 
 <section id="output">
@@ -220,13 +220,13 @@ autoclean=false</code></pre>
 <tbody>
 <tr><td><code>CRISPR_Arrays_1.txt</code></td><td>always</td><td>Detected arrays. Long results continue in files numbered 2, 3 and so on</td></tr>
 <tr><td><code>parameters.json</code></td><td>always</td><td>Parameters of the run</td></tr>
-<tr><td><code>cycles.txt</code></td><td><code>--autoclean false</code></td><td>Enumerated cycles, one per line, as a sequence of 23-mers</td></tr>
+<tr><td><code>cycles.txt</code></td><td><code>--autoclean false</code></td><td>Cycles found in the graph, one per line, as a sequence of 23-mers</td></tr>
 <tr><td><code>graph/</code></td><td><code>--autoclean false</code></td><td>Succinct de Bruijn graph</td></tr>
 </tbody></table></div>
 <p>If no spacers are found, no array file is written and the program reports “No spacers found”.</p>
 
 <h4>Format of the array file</h4>
-<p>The following output was obtained from simulated reads (150 bp, 40× depth, no sequencing errors) of a sequence with one array of six spacers.</p>
+<p>This example comes from simulated reads (150 bp, 40× depth, no sequencing errors). The sequence contains one array with six spacers.</p>
 <pre tabindex="0"><code># MCAAT — CRISPR Array Output
 # Generated : 2026-12-26 23:07:03
 # Arrays    : 2
@@ -245,17 +245,17 @@ GTTTTAGAGCTATGCTGTTTTGAATGGTCCCAAAAC
 GTTTTGGGACCATTCAAAACAGCATAGCTCTAAAAC
         ------------------------------------	GCCTCTGCGTGACCTGTCAAAATTACCCGA
         ...</code></pre>
-<p>The header gives the total number of arrays and spacers. Each array begins with its identifier and number of spacers, followed by the consensus repeat. Each further line contains, separated by a tab, the repeat found with the spacer and the spacer sequence. Dashes indicate that this repeat is identical to the consensus.</p>
+<p>The header shows how many arrays and spacers were found. Each array starts with its name and its number of spacers. The next line is the consensus repeat. Each line after it contains the repeat and one spacer, separated by a tab. Dashes mean that the repeat is the same as the consensus. If MCAAT moved bases from the ends of the spacers to the consensus (see <a href="#method">Method</a>), the lines show the repeat without these bases.</p>
 <p class="note"><strong>Before counting arrays:</strong> an array usually appears twice, once for each strand. Here, <code>Array_2</code> is the reverse complement of <code>Array_1</code>. The spacers are not listed in their genomic order. See <a href="#interpretation">Limitations</a>.</p>
 </section>
 
 <section id="further">
 <h3>Further commands</h3>
-<p>Both commands require the array files and the graph of the same data set, so the preceding run must use <code>--autoclean false</code>. They are under development, and their results should be verified independently.</p>
+<p>Both commands need the array files and the graph of the same run, so run MCAAT with <code>--autoclean false</code> first. These commands are still in development. Check their results with another method.</p>
 <h4>Detection of Cas genes</h4>
 <pre tabindex="0"><code>mcaat detect-cas-genes --arrays run1 --graph run1/graph \
       --profiles-dir CasFinder/profiles --rules-csv data/cas_rules.csv</code></pre>
-<p>The command searches the graph around each array for Cas genes with profile hidden Markov models and assigns a subtype. The profiles (<code>*.hmm</code>) are not part of MCAAT; the profiles of CasFinder can be used. The classification rules are supplied in <code>data/cas_rules.csv</code>. Results are written to <code>CAS_Systems_1.txt</code> in <code>run1/cas_detection</code>, or in the folder given with <code>--output-folder</code>.</p>
+<p>The command searches the graph around each array for Cas genes with profile hidden Markov models and assigns a subtype. The profiles (<code>*.hmm</code>) are not part of MCAAT. You can use those of CasFinder. The classification rules are in <code>data/cas_rules.csv</code>. MCAAT writes the results to <code>CAS_Systems_1.txt</code> in <code>run1/cas_detection</code>, or in the folder given with <code>--output-folder</code>.</p>
 <p>A configuration file (<code>--config</code>) can set <code>min-normalized-score</code> (default 0.15), <code>beam-width</code> (50) and <code>sensitivity</code> (false). The sensitivity mode replaces the first two with its own values. The keys <code>intergenic-min</code>, <code>intergenic-max</code>, <code>max-cassette-bp</code> and <code>max-genes</code> are accepted but have no effect at present.</p>
 <h4>Extraction of protospacer regions</h4>
 <pre tabindex="0"><code>mcaat phage-curate --arrays run1 --graph run1/graph --output run1/phage</code></pre>
@@ -265,17 +265,17 @@ GTTTTGGGACCATTCAAAACAGCATAGCTCTAAAAC
 
 <section class="part" id="details">
 <h2>Details</h2>
-<p class="part-intro">How MCAAT works, how well it performs, and what to consider when interpreting the results.</p>
+<p class="part-intro">How MCAAT works, how well it performs, and what to watch for in the results.</p>
 
 <section id="introduction">
 <h3>Introduction</h3>
-<p>CRISPR arrays consist of short direct repeats separated by spacers of similar length. Repetitive regions are difficult to assemble from short reads, so arrays can be fragmented or lost in metagenomic assemblies. MCAAT avoids the assembly step and searches for arrays directly in the de Bruijn graph of the reads. The approach and its evaluation on synthetic and real metagenomes are described by Talibli and Voß [1].</p>
+<p>CRISPR arrays consist of short direct repeats separated by spacers of similar length. Repeats are difficult to assemble from short reads, so metagenomic assemblies often break arrays apart or lose them. MCAAT skips the assembly and searches for arrays in the de Bruijn graph of the reads. Talibli and Voß [1] describe the method and test it on synthetic and real metagenomes.</p>
 <p>The program takes one or two read files, or a graph from an earlier run, and writes a text file with the detected arrays. Two further commands search the same graph for Cas genes and for sequences around protospacers (see <a href="#further">Further commands</a>).</p>
 </section>
 
 <section id="method">
 <h3>Method</h3>
-<p>In a de Bruijn graph, all copies of a repeat collapse into one path. Each spacer forms a separate path from the end of the repeat back to its beginning. An array therefore appears as a <em>multicycle</em>: several cycles that share the repeat path (<a href="#fig1">Figure 1</a>). The number of nodes in one cycle equals the combined length of one repeat and one spacer.</p>
+<p>In a de Bruijn graph, all copies of a repeat collapse into one path. Each spacer forms its own path from the end of the repeat back to its beginning. An array therefore looks like several cycles that share the repeat path (<a href="#fig1">Figure 1</a>). We call this a <em>multicycle</em>. The number of nodes in a cycle is the length of the repeat plus the length of the spacer.</p>
 
 <figure id="fig1">
 <svg viewBox="0 0 720 370" role="img" aria-labelledby="f1t f1d" font-family="system-ui, Segoe UI, Arial, sans-serif" font-size="14">
@@ -303,59 +303,59 @@ GTTTTGGGACCATTCAAAACAGCATAGCTCTAAAAC
 <figcaption><b>Figure 1.</b> (A) An array with repeats (R) and four spacers (S1–S4). (B) The same array in the de Bruijn graph. The repeats collapse into one path, and each spacer closes one cycle.</figcaption>
 </figure>
 
-<p>A run consists of the following steps.</p>
+<p>A run has six steps:</p>
 <ol>
-  <li><strong>Graph construction.</strong> A succinct de Bruijn graph [2] with <i>k</i> = 23 is built from the reads with components of MEGAHIT [3]. The graph contains both strands.</li>
-  <li><strong>Filtering.</strong> Edges observed only once are removed, unless <code>--low-abundance true</code> is set. Dead ends are then pruned.</li>
-  <li><strong>Selection of start nodes.</strong> A node is a candidate if it has at least two incoming edges, its multiplicity exceeds <code>--threshold-multiplicity</code>, and it can reach itself within the maximum cycle length.</li>
-  <li><strong>Cycle enumeration.</strong> Cycles through each start node are enumerated within the permitted length. Neighbouring nodes more than about 500 times rarer than the start node are ignored.</li>
-  <li><strong>Array reconstruction.</strong> Cycles with a common 23-mer are grouped. Their shared prefix defines the repeat, and the remainder defines the spacer. Spacers that share a 23-mer are merged, and the longest is kept. The consensus repeat is computed with partial order alignment (SPOA [4]).</li>
-  <li><strong>Final filters.</strong> An array is reported if it has at least two spacers before final duplicate removal, its repeat length lies within the permitted range, and its median spacer length is at least half the repeat length.</li>
+  <li><strong>Graph construction.</strong> MCAAT builds a succinct de Bruijn graph [2] with <i>k</i> = 23 from the reads, using components of MEGAHIT [3]. The graph contains both strands.</li>
+  <li><strong>Filtering.</strong> MCAAT removes k-mers that were seen only once, unless you set <code>--low-abundance true</code>. Then it removes dead ends.</li>
+  <li><strong>Selection of start nodes.</strong> A search starts at a node if the node has at least two incoming edges, occurs more often than <code>--threshold-multiplicity</code>, and can reach itself within the maximum cycle length.</li>
+  <li><strong>Cycle enumeration.</strong> MCAAT lists the cycles through each start node that have the permitted length. It ignores nodes that are more than about 500 times rarer than the start node.</li>
+  <li><strong>Array reconstruction.</strong> MCAAT groups cycles by their most frequent 23-mer. The part that all cycles of a group share is the repeat, and the rest of each cycle is a spacer. If several spacers share a 23-mer, MCAAT keeps the longest. If the spacers of an array end with a piece of the repeat, MCAAT moves this piece to the repeat. It computes the consensus of the piece with partial order alignment (SPOA [4]).</li>
+  <li><strong>Final filters.</strong> MCAAT reports an array if it has at least two spacers, the repeat length is in the permitted range, and the median spacer length is at least half the repeat length. It removes duplicate spacers after this check.</li>
 </ol>
 </section>
 
 <section id="results">
 <h3>Results</h3>
-<p>Talibli and Voß [1] evaluated MCAAT on bacterial genome sequences and on synthetic and real metagenomes. They report that it reliably predicts CRISPR arrays in genome sequences, and that it outperforms assembly-based workflows and other assembly-free methods on metagenomes. The data and comparisons are given in the publication.</p>
-<p>The example under <a href="#output">Output</a> is a small functional check, not a benchmark: all six simulated spacers were recovered, on both strands.</p>
+<p>Talibli and Voß [1] tested MCAAT on bacterial genomes and on synthetic and real metagenomes. It found CRISPR arrays reliably in the genomes. On metagenomes it performed better than assembly-based workflows and other assembly-free methods. The publication contains the data and comparisons.</p>
+<p>The example under <a href="#output">Output</a> is only a small check that the program works. MCAAT found all six simulated spacers on both strands.</p>
 </section>
 
 <section id="interpretation">
 <h3>Limitations</h3>
-<p>The following properties of the output should be considered before further analysis.</p>
+<p>Keep these points in mind when you work with the output:</p>
 <ul>
-  <li><strong>Both strands are reported.</strong> The graph contains both strands, so an array usually appears twice, once as the reverse complement. The totals in the file header count both. Combine reverse-complementary arrays before counting.</li>
-  <li><strong>The spacer order is not the genomic order.</strong> It must not be used to infer the order of acquisition or the position of the leader.</li>
-  <li><strong>Arrays with the same repeat can be merged.</strong> Arrays are defined by their repeat. Loci or strains that share a repeat may be reported as one array.</li>
-  <li><strong>Similar spacers are merged.</strong> Of several spacers that share a 23-mer, only the longest is kept. Variants that differ near one end can therefore be lost.</li>
-  <li><strong>Large arrays can be missed.</strong> If 500 cycles are reached for a start node, the cycles found up to that point are discarded.</li>
+  <li><strong>Both strands are reported.</strong> The graph contains both strands, so an array usually appears twice, once as the reverse complement. The totals in the file header count both. Combine reverse-complementary arrays before you count them.</li>
+  <li><strong>The spacer order is not the genomic order.</strong> Do not use it to infer the order of acquisition or the position of the leader.</li>
+  <li><strong>Arrays with the same repeat can be merged.</strong> MCAAT tells arrays apart by their repeat. It can report loci or strains that share a repeat as one array.</li>
+  <li><strong>Similar spacers are merged.</strong> If several spacers share a 23-mer, MCAAT keeps only the longest. Variants that differ near one end can be lost.</li>
+  <li><strong>Large arrays can be missed.</strong> If MCAAT finds 500 cycles for a start node, it discards all of them.</li>
   <li><strong>Repeats shorter than 23 bp are not detected</strong>, because the graph uses <i>k</i> = 23.</li>
-  <li><strong>Other repetitive sequences can produce similar cycles.</strong> A reported array is a candidate. Evidence such as adjacent <i>cas</i> genes, similarity to known repeats, or spacer matches to viruses and plasmids supports the prediction.</li>
+  <li><strong>Other repetitive sequences can produce similar cycles.</strong> Treat a reported array as a candidate. Nearby <i>cas</i> genes, similarity to known repeats, or spacers that match viruses and plasmids support it.</li>
 </ul>
-<p>Established resources for this purpose include CRISPRCasFinder [5] for repeats and <i>cas</i> genes in assembled sequences, and sequence searches of the spacers against viral and plasmid databases. The position of the protospacer-adjacent motif relative to the protospacer depends on the CRISPR type.</p>
+<p>To check a candidate, you can search assembled sequences for repeats and <i>cas</i> genes with CRISPRCasFinder [5], and search for the spacers in viral and plasmid databases. The CRISPR type determines on which side of the protospacer the protospacer-adjacent motif (PAM) lies.</p>
 </section>
 
 <section id="resources">
 <h3>Memory and threads</h3>
-<p><strong>Memory.</strong> <code>--ram</code> limits graph construction only. During the cycle search, the program holds the graph and one additional bit per graph node and thread. For a graph with 10<sup>9</sup> nodes, this amounts to about 125 MB per thread. If memory is limiting, reduce <code>--threads</code>.</p>
-<p><strong>Threads.</strong> The default uses almost all threads of the machine. On shared systems, set <code>--threads</code> and <code>--ram</code> to the allocated resources. Values above those of the machine are rejected.</p>
-<p><strong>Storage.</strong> The graph is written to the output folder during the run, including when <code>--autoclean true</code> removes it afterwards.</p>
+<p><strong>Memory.</strong> <code>--ram</code> limits graph construction only. During the cycle search, MCAAT keeps the graph in memory and needs one more bit per graph node for each thread. For a graph with 10<sup>9</sup> nodes, that is about 125 MB per thread. If you run out of memory, reduce <code>--threads</code>.</p>
+<p><strong>Threads.</strong> By default, MCAAT uses all but two threads of the machine. On a shared system, set <code>--threads</code> and <code>--ram</code> to the resources you were allocated. MCAAT rejects values above what the machine has.</p>
+<p><strong>Storage.</strong> MCAAT writes the graph to the output folder during the run, even if <code>--autoclean true</code> removes it at the end.</p>
 </section>
 
 <section id="reproducibility">
 <h3>Reproducibility</h3>
-<p>For the same executable, input and detection parameters, the arrays do not depend on the number of threads. For a publication, record the following:</p>
+<p>The same program with the same input and detection parameters finds the same arrays with any number of threads. For a publication, record:</p>
 <ul>
-  <li>the version of the source code, as given by <code>git rev-parse HEAD</code>, or the Docker image tag;</li>
-  <li>the file <code>parameters.json</code>;</li>
-  <li>the read files and all preprocessing steps.</li>
+  <li>the version of the source code (<code>git rev-parse HEAD</code>) or the Docker image tag</li>
+  <li>the file <code>parameters.json</code></li>
+  <li>the read files and all preprocessing steps</li>
 </ul>
-<p class="note"><strong>Results of earlier versions.</strong> In versions before December 2026, including release 1.0.0, runs with more than one thread could miss spacers or report false ones, and <code>phage-curate</code> could return missing or incorrect sequences. Such analyses should be repeated.</p>
+<p class="note"><strong>Results of earlier versions.</strong> In versions before December 2026, including release 1.0.0, runs with more than one thread could miss spacers or report false ones, and <code>phage-curate</code> could return missing or incorrect sequences. Repeat these analyses with the current version.</p>
 </section>
 
 <section id="citation">
 <h3>Citation and licence</h3>
-<p>If MCAAT contributes to published work, please cite reference [1]:</p>
+<p>If you use MCAAT in a publication, please cite reference [1]:</p>
 <pre tabindex="0"><code>@article{Talibli2025MCAAT,
   author  = {Talibli, Fikrat and Vo{\ss}, Bj{\"o}rn},
   title   = {Metagenomic {CRISPR} Array Analysis Tool: a novel graph-based
@@ -366,7 +366,7 @@ GTTTTGGGACCATTCAAAACAGCATAGCTCTAAAAC
   year    = {2025},
   doi     = {10.1093/femsml/uqaf016}
 }</code></pre>
-<p>MCAAT is distributed under the GNU General Public License, version 3. Please report errors and questions through the <a href="https://github.com/RNABioInfo/mcaat/issues">issue tracker</a>, and include the command, the program output and <code>parameters.json</code>.</p>
+<p>MCAAT is distributed under the GNU General Public License, version 3. Please report problems and ask questions in the <a href="https://github.com/RNABioInfo/mcaat/issues">issue tracker</a>. Include the command, the program output and <code>parameters.json</code>.</p>
 </section>
 
 <section id="references">

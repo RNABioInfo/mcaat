@@ -13,10 +13,10 @@ namespace mcaat {
 /// What the command line of the default command asks for.
 struct ParsedArguments {
     Settings settings;       ///< defaults, settings file and command line combined
-    bool show_help = false;  ///< the settings are incomplete then
+    bool show_help = false;  ///< --help was given, so the settings are incomplete
 };
 
-/// An option of a subcommand. It takes exactly one value.
+/// An option of a subcommand. It takes one value.
 struct SubcommandOption {
     std::vector<std::string> names;  ///< all spellings, such as "--arrays" and "-a"
 
@@ -27,7 +27,7 @@ struct SubcommandOption {
 /// Reads the command line of the default command. Nothing is written to disk.
 /// Order of precedence: command line, settings file (--settings), default. Throws
 /// std::runtime_error for an unknown option, a stray argument, a missing or invalid value, a
-/// settings file that cannot be opened, or when neither reads nor a graph are given.
+/// settings file that cannot be opened, or when neither reads nor a graph is given.
 ParsedArguments ParseArguments(int argc, const char* const argv[]);
 
 /// Usage text. The defaults come from Settings, except those of output folder, RAM and threads.

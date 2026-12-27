@@ -5,7 +5,7 @@
 
 namespace mcaat {
 
-/// Highest ratio of reference to neighbor multiplicity, rounded down, that is not yet noise.
+/// A neighbor is noise when the rounded-down ratio of multiplicities is above this value.
 constexpr uint64_t kMaxRarityRatio = 500;
 
 /// True when the neighbor is too rare to belong to the same array as the reference node.

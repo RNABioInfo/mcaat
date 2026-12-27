@@ -1,6 +1,6 @@
 ---
 name: cpp-coding-style
-description: Use when writing or changing any C++ file. The one standard that every file in src/, tools/ and unit_test/ follows.
+description: Use when writing or changing any C++ file. Every file in src/, tools/ and unit_test/ follows this standard.
 ---
 
 # C++ coding style
@@ -26,7 +26,7 @@ STL-like members (`begin`, `end`, `empty`, `insert`, `erase`) keep the STL name.
 
 ## File layout
 
-1. **Header:** guard `MCAAT_<MODULE>_<FILE>_H_`, own-minimum includes, `namespace mcaat {`, declarations. Types first, then free functions. Only what other files use.
+1. **Header:** guard `MCAAT_<MODULE>_<FILE>_H_`, only the includes it needs, `namespace mcaat {`, declarations. Types first, then free functions. Only what other files use.
 2. **Source:** own header, standard library, third party, MCAAT (one blank line between groups). Then `namespace mcaat {`, then one anonymous `namespace {` with constants and helpers, then the public functions in the order of the header, then the private ones in the order of the header.
 3. All code is in `namespace mcaat`. No `using namespace`, except `test_support` in tests.
 4. A helper that only one source file uses is not in a header.
@@ -37,7 +37,7 @@ STL-like members (`begin`, `end`, `empty`, `insert`, `erase`) keep the STL name.
 2. At most 5 parameters. Values that belong together are a struct.
 3. Results are returned, not written to reference parameters. Return a struct for several results. A helper whose only job is to change one container in place may take it by reference: `SortByDistance(candidates)`.
 4. Return early instead of nesting.
-5. The same code never exists twice. The second use makes it a function.
+5. Do not duplicate code. Move it into a function when you need it a second time.
 6. A loop or condition with its body on the next line has braces. `if (done) return;` on one line has none.
 7. No unused parameters, variables or functions, no commented-out code.
 
@@ -71,7 +71,7 @@ STL-like members (`begin`, `end`, `empty`, `insert`, `erase`) keep the STL name.
 3. State which data is shared, and why it is safe, next to the pragma.
 4. An exception must not leave a parallel region.
 
-Two places do not follow these rules yet, because the change would alter behaviour. They need a decision of their own:
+Two places do not follow these rules yet, because the change would alter behaviour. Both still need a decision:
 
 - `BestGene` in `gene_finder.cpp` locks a mutex for each candidate. When two genes have exactly the same score, the thread that comes first decides.
 - `ProfileLibrary::Preload` ends the program when a number in a profile file cannot be read, instead of reporting the file.

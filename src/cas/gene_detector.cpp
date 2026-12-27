@@ -16,13 +16,13 @@ namespace {
 /// Stop codon in a translated sequence.
 constexpr char kStop = '*';
 
-/// Shorter proteins are not reported, in amino acids.
+/// Shortest protein that is reported, in amino acids.
 constexpr size_t kMinProteinLength = 30;
 
-/// Match states above and below the best one that a column computes.
+/// A column computes this many match states on each side of the best one.
 constexpr int kBandWidth = 128;
 
-/// A gene may have this many times more codons than the profile has match states.
+/// Most codons of a gene, as a multiple of the match states of the profile.
 constexpr double kMaxLengthRatio = 1.25;
 
 /// Scores of all profile positions after the last amino acid of a path.

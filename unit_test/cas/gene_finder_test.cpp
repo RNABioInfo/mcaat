@@ -16,7 +16,7 @@ namespace {
 
 class GeneFinderTest : public testing::Test {
   protected:
-    /// A gene that ends right in front of the downstream gene.
+    /// A gene that ends right before the downstream gene.
     DetectedCasGene GeneBefore() const {
         const std::string& genome = locus_.sequence;
         const size_t start = genome.find(locus_.downstream_gene) - 60;

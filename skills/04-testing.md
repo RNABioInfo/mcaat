@@ -1,6 +1,6 @@
 ---
 name: testing
-description: Use for every code change: how to write, name, place and run tests.
+description: Use for every code change. Covers how to write, name, place and run tests.
 ---
 
 # Testing

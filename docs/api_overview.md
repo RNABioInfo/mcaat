@@ -1,6 +1,6 @@
 # MCAAT for developers
 
-This reference describes the C++ code. How to use the program is in the user manual, `docs/index.html`.
+This reference describes the C++ code. The user manual, `docs/index.html`, explains how to use the program.
 
 ## How a run works
 

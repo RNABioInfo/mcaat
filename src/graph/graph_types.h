@@ -11,7 +11,7 @@
 
 namespace mcaat {
 
-/// Length of the k-mers of the graph. Loaded graphs state their own in SDBG::k().
+/// Length of the k-mers of the graph. A loaded graph has its own k, see SDBG::k().
 constexpr unsigned kKmerSize = 23;
 
 /// Nodes in walking order. A node is the id of an edge in the succinct de Bruijn graph.
@@ -46,16 +46,16 @@ class NeighborList {
         return list;
     }
 
-    /// Holds at most kMaxNeighbors nodes.
+    /// Adds a node. The list has room for kMaxNeighbors nodes.
     void Append(uint64_t node) { nodes_[count_++] = node; }
 
-    /// Moves the last node to the free place, so the order changes.
+    /// Removes the node at the index and puts the last node in its place.
     void Remove(int index) { nodes_[index] = nodes_[--count_]; }
 
     /// First node.
     const uint64_t* begin() const { return nodes_.data(); }
 
-    /// Behind the last node.
+    /// One past the last node.
     const uint64_t* end() const { return nodes_.data() + count_; }
 
     /// Node at the index, which must be below size().

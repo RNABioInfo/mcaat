@@ -18,7 +18,7 @@ namespace {
 constexpr size_t kMaxHypotheses = 20;
 constexpr size_t kMaxHypothesesPerFamily = 3;
 
-// A variant of a family is tried if the gene is not more than 30% outside its length limits.
+// A variant of a family is tried if the gene is at most 30% outside its length limits.
 constexpr double kShortestVariantRatio = 0.7;
 constexpr double kLongestVariantRatio = 1.3;
 
@@ -28,8 +28,8 @@ constexpr int kMinPrefilterLength = 200;
 /// Lowest normalized score of an incomplete gene in the exploratory search.
 constexpr double kExploratoryPartialScore = 0.5;
 
-/// The best gene that the threads of a search have found so far. Of equal scores the first one
-/// stays, so a tie can depend on the timing of the threads.
+/// The best gene that the threads of a search have found so far. If two genes have the same
+/// score, the first one stays, so the result can depend on the timing of the threads.
 class BestGene {
   public:
     explicit BestGene(double high_confidence) : high_confidence_(high_confidence) {}
@@ -289,8 +289,8 @@ DetectedCasGene GeneFinder::SearchProfiles(const SearchOrigin& origin,
     return best.Gene();
 }
 
-/// Scores one start codon with one profile. A gene that is not good enough for the phase gives
-/// the default gene.
+/// Scores one start codon with one profile. Returns the default gene if the score is too low for
+/// the phase.
 DetectedCasGene GeneFinder::ScoreCandidate(const SearchOrigin& origin,
                                            const StartCodonCandidate& candidate,
                                            const FamilyProfile& profile, SearchPhase phase) const {

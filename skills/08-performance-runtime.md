@@ -5,7 +5,7 @@ description: Use when changing hot code, parallel sections or anything justified
 
 # Performance: run time
 
-**Goal.** Faster because of measurements, with unchanged results.
+**Goal.** Speed-ups are based on measurements and leave the results unchanged.
 
 **Industry basis.** ISO/IEC 25010 (time behaviour), Amdahl's law, Brendan Gregg's USE method, Google Benchmark practice, C++ Core Guidelines Per section.
 
@@ -13,9 +13,9 @@ description: Use when changing hot code, parallel sections or anything justified
 
 1. **Measure first.** Profile, name the bottleneck, then change it. State the before and after numbers.
 2. **Correct first.** An optimization that changes output is a behaviour change and needs its own review.
-3. **Improve the algorithm before the instructions.**
+3. **Improve the algorithm before tuning instructions.**
 4. **Fair measurements:** Release build, same machine, nothing else running, at least 3 runs, report median and spread. Record CPU, thread count, commit and dataset.
-5. **Compare equal work.** A parallel run that finds different cycles is not a speed-up figure.
+5. **Compare equal work.** Do not report a speed-up for a parallel run that finds different cycles.
 6. **Pass the correct unit to libraries.** MEGAHIT's `host_mem` is in bytes. Giving it gigabytes forced hundreds of small passes.
 7. No lock per element. Use thread-local results and one merge.
 8. Do not copy containers in inner loops. Reserve when the size is known.

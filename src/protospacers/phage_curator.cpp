@@ -14,9 +14,9 @@ namespace mcaat {
 
 namespace {
 
-/// Shorter excerpts say too little about the phage.
+/// Excerpts up to this length are dropped. They say too little about the phage.
 constexpr size_t kMaxRejectedBases = 500;
-/// Only this many combinations with the highest multiplicity can become an excerpt.
+/// At most this many path combinations are tried, those with the highest mean multiplicity first.
 constexpr size_t kMaxCandidates = 50;
 
 // Coverage may drop to a tenth or grow fivefold along a phage.
@@ -26,7 +26,7 @@ constexpr double kMaxRelativeMultiplicity = 5.0;
 /// Maximum relative to the minimum when the ratios give an empty range.
 constexpr double kFallbackRelativeMultiplicity = 50.0;
 
-/// A path with the mean multiplicity of its nodes behind the start node.
+/// A path with the mean multiplicity of the nodes after its start node.
 struct BeamPath {
     NodePath nodes;
     double mean_multiplicity;
@@ -121,7 +121,7 @@ NodePath JoinFlanks(const NodePath& backward, const NodePath& spacer, const Node
     return joined;
 }
 
-/// Opens a file to append to it and reports a failure.
+/// Opens a file for appending and reports a failure to stderr.
 std::ofstream OpenForAppending(const std::string& filename) {
     std::ofstream out(filename, std::ios::app);
     if (!out) std::cerr << "Error opening file: " << filename << "\n";
@@ -136,7 +136,7 @@ PhageCurator::PhageCurator(SDBG& sdbg, const GroupedPaths& grouped_paths,
     for (uint64_t node = 0; node < sdbg.size(); ++node) {
         sdbg.SetValidEdge(node);
     }
-    std::cout << "Graph nodes have successfully been revalidated." << std::endl;
+    std::cout << "Revalidated all graph nodes." << std::endl;
 
     for (const auto& [repeat_node, spacers] : repeat_to_spacers) {
         for (const NodePath& spacer : spacers) {
