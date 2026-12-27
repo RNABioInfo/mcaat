@@ -14,7 +14,7 @@ description: Use for every code change: how to write, name, place and run tests.
 `unit_test/` mirrors `src/`. Each source file has one test file:
 
 ```
-src/graph/sdbg_build.cpp   →   unit_test/graph/sdbg_build_test.cpp
+src/graph/graph_builder.cpp   →   unit_test/graph/graph_builder_test.cpp
 ```
 
 - `unit_test/support/` holds shared helpers: temporary folders, random DNA, small graphs.
@@ -29,7 +29,8 @@ src/graph/sdbg_build.cpp   →   unit_test/graph/sdbg_build_test.cpp
 4. **Independent and repeatable.** Fixed random seeds, own temporary folder, no network, no order between tests.
 5. **Test edges:** empty, one element, exact limit, limit ± 1, invalid.
 6. **Test data is generated** in the test. Do not commit large files.
-7. A flaky test is a defect. Fix it or remove it the same day; do not retry it.
+7. **Names.** A suite has the name of the class or file it tests. A fixture is `class <Name>Test` in the anonymous namespace.
+8. A flaky test is a defect. Fix it or remove it the same day; do not retry it.
 
 ## Levels
 
@@ -60,8 +61,8 @@ ctest --test-dir build-test --output-on-failure
 
 ## Checklist
 
-**Status 2026-12-26**, change: reorganization and fixes F1, F3, F4, F5, F6, F9, F12, `--thread`. Ticked = proven for this change. Reset the boxes for the next change.
+**Status 2026-12-27**, change: rewrite of all modules to the standard in skill 07. Ticked = proven for this change. Reset the boxes for the next change.
 
-- [x] The new test fails when the fix is reverted. *Checked for every requested fix.*
+- [x] The new test fails when the fix is reverted. *Checked for the fixes F1, F3, F4, F5, F6, F9, F12 and `--thread` on 2026-12-26.*
 - [x] No sleep, network access or fixed path. *Data is generated with fixed seeds in temporary folders.*
-- [x] The full suite passes with `-DSANITIZER=ON`. *158 tests, no address or undefined-behaviour finding.*
+- [x] The full suite passes with `-DSANITIZER=ON`. *204 tests, no address or undefined-behaviour finding.*

@@ -30,13 +30,15 @@ description: Use when changing CI, compiler warnings, sanitizers, formatting or 
 | New clang-tidy findings | 0 |
 | Main branch red | < 1 h |
 
-## Current gap
+## Workflow
 
-`.github/workflows/msbuild.yml` builds a Windows solution file that does not exist. Replace it with a Linux CMake workflow that runs the commands in `04-testing.md`.
+`.github/workflows/ci.yml` checks the format, the API reference, the build and the unit tests, once normally and once with sanitizers.
+
+Still missing: end-to-end tests, Clang, a Debug build, and clang-tidy in the workflow.
 
 ## Checklist
 
-**Status 2026-12-26**, change: reorganization and fixes F1, F3, F4, F5, F6, F9, F12, `--thread`. Ticked = proven for this change. Reset the boxes for the next change.
+**Status 2026-12-27**, change: rewrite of all modules to the standard in skill 07. Ticked = proven for this change. Reset the boxes for the next change.
 
-- [ ] All checks pass locally before pushing. *Build and tests pass. Open: clang-tidy was not run and there is no Linux CI workflow.*
-- [ ] A suppression has a comment with the reason. *Not applicable yet: no suppressions were added or reviewed.*
+- [ ] All checks pass locally before pushing. *Build, tests, clang-format and the naming rules of clang-tidy pass. Doxygen builds without warnings. Open: `ci.yml` has not run on GitHub yet.*
+- [ ] A suppression has a comment with the reason. *Not applicable: this change adds none.*

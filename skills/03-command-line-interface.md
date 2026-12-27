@@ -18,7 +18,7 @@ description: Use when adding or changing an option, a subcommand, help text, a s
 5. **Every accepted option does something.** Remove or implement options without effect.
 6. **Name the unit** in the help and in the variable: `ram_gb`, `host_mem_bytes`. Convert in exactly one place.
 7. **Help is generated from the real defaults**, so it cannot drift from the code.
-8. `--help` and `--version` print to stdout and exit 0.
+8. `--help` prints to stdout and exits 0. `--version` does the same once it exists; it is not implemented yet.
 
 ### Exit codes
 
@@ -49,4 +49,4 @@ description: Use when adding or changing an option, a subcommand, help text, a s
 
 - [x] The option is in `--help`, `readme.md` and `docs/index.html`. *Checked for every option except `--help` itself, which the website does not list.*
 - [ ] Valid, invalid and missing values are tested. *Valid values for every option; invalid and missing values for `--threads`, `--ram` and unknown options. Open: invalid values for the other options.*
-- [x] The value is recorded in `parameters.json`. *`FindArraysCommand.RecordsEverySetting`. Open point outside this item: `--benchmark` is recorded but not used.*
+- [x] The value is recorded in `parameters.json`. *`FindArraysCommandTest.RecordsEverySetting`. Open point outside this item: `--benchmark` is recorded but not used.*

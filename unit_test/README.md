@@ -1,7 +1,7 @@
 # Unit tests
 
 The folders mirror `src/`: `unit_test/<module>/<file>_test.cpp` tests `src/<module>/<file>.cpp`.
-`support/` holds shared helpers. The rules are in [skills/04-testing.md](../skills/04-testing.md).
+`diagnostics/` tests `tools/diagnostics/`. `support/` holds shared helpers. The rules are in [skills/04-testing.md](../skills/04-testing.md).
 
 ```bash
 cmake -S . -B build-test -DMCAAT_BUILD_TESTS=ON
@@ -12,7 +12,7 @@ ctest --test-dir build-test --output-on-failure -j4
 Run one module or one test:
 
 ```bash
-./build-test/unit_test/mcaat_cli_tests --gtest_filter='ArgumentParser.*'
+./build-test/unit_test/mcaat_config_tests --gtest_filter='ArgumentParser.*'
 ```
 
 Add `-DSANITIZER=ON` to check memory errors and undefined behaviour.

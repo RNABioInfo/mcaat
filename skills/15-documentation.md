@@ -17,7 +17,7 @@ description: Use when behaviour, options, defaults, outputs or the build change.
 4. Every command in the documentation is copied from a run that worked.
 5. Plain language, short sentences, units with every number.
 6. Say what a tool does **not** do, and mark experimental commands.
-7. Public headers have Doxygen comments with parameters, return value, errors and limits.
+7. Every public item in a header has a Doxygen comment, as described in `07-cpp-coding-style.md`. It names limits, units and errors that the signature does not show.
 
 ## Where things are
 
@@ -26,7 +26,9 @@ description: Use when behaviour, options, defaults, outputs or the build change.
 | `readme.md` | Install, first run, option overview |
 | `docs/index.html` | User guide |
 | `docs/educational_guide.md` | Background |
-| `docs/Doxyfile` | API reference; run `doxygen` inside `docs/` |
+| `docs/Doxyfile` | API reference; run `mkdir -p build-docs && doxygen docs/Doxyfile` in the root folder |
+| `docs/api_overview.md` | Start page of the API reference |
+| `CONTRIBUTING.md` | How to build, test and propose a change |
 | `CHANGELOG.md` | What changed for users |
 | `skills/` | Development standards |
 

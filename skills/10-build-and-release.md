@@ -28,7 +28,7 @@ description: Use when changing CMake, dependencies, Docker, install scripts or p
 ## Versions
 
 - MAJOR: incompatible options or output format. MINOR: new function, or changed scientific output. PATCH: fixes without changed results on valid input.
-- One source for the version: `project(mcaat VERSION …)`. The program, the citation file and the container read it from there.
+- One source for the version: `project(mcaat VERSION …)`. The program, the citation file and the container read it from there. *Open: the project has no version yet, and the numbers are written by hand.*
 
 ## Release steps
 

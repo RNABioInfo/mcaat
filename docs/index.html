@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>MCAAT User Manual</title>
 <meta name="description" content="User manual of MCAAT, a graph-based tool for finding CRISPR arrays in unassembled metagenomic reads."/>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous"/>
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   :root {
@@ -18,11 +19,11 @@
   a:focus-visible, pre:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
   .wrap { max-width: 50rem; margin: 0 auto; padding: 0 1.5rem; }
-  .bar { position: sticky; top: 0; background: #fff; border-bottom: 1px solid var(--rule); z-index: 1; }
-  .bar .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
-  .bar a { padding: .8rem 0; color: var(--ink); text-decoration: none; }
-  .bar a:hover { color: var(--link); text-decoration: underline; }
-  .bar .name { font-weight: 700; margin-right: auto; }
+  .navbar { background: #fff; border-bottom: 1px solid var(--rule); }
+  .navbar .container-fluid { max-width: 50rem; padding: 0 1.5rem; }
+  .navbar-brand { font-weight: 700; }
+  .navbar a { text-decoration: none; }
+  .dropdown-item:active { background: var(--link); }
 
   h1 { font-size: 2rem; line-height: 1.25; margin: 3rem 0 .5rem; }
   .intro { margin: 0; font-size: 1.1rem; color: var(--muted); }
@@ -30,15 +31,13 @@
   h3 { font-size: 1.3rem; line-height: 1.35; margin: 2.8rem 0 .7rem; }
   h4 { font-size: 1rem; margin: 1.8rem 0 .4rem; }
   .part { margin-top: 3rem; padding-top: 2.2rem; border-top: 1px solid var(--rule); }
-  .lead { color: var(--muted); }
-  .jump { list-style: none; display: flex; flex-wrap: wrap; gap: .3rem 1.3rem; margin: 0; padding: 0; }
-  .jump li { margin: 0; }
+  .part-intro { color: var(--muted); }
 
   p { margin: 0 0 1rem; }
-  main ul:not(.jump), main ol { margin: 0 0 1rem; padding-left: 1.4rem; }
+  main ul, main ol { margin: 0 0 1rem; padding-left: 1.4rem; }
   main li { margin-bottom: .4rem; }
 
-  code { font: .875em var(--mono); overflow-wrap: anywhere; }
+  code { color: inherit; font: .875em var(--mono); overflow-wrap: anywhere; }
   pre { margin: 0 0 1.2rem; padding: .9rem 1rem; background: var(--faint); border-radius: 6px; overflow-x: auto; font: 13.5px/1.55 var(--mono); }
   pre code { font: inherit; overflow-wrap: normal; }
 
@@ -46,9 +45,9 @@
   figure svg { display: block; width: 100%; height: auto; }
   figcaption { margin-top: .5rem; font-size: .9rem; color: var(--muted); }
 
-  .table { overflow-x: auto; margin: 1rem 0 1.8rem; }
+  .table-wrap { overflow-x: auto; margin: 1rem 0 1.8rem; }
   table { width: 100%; border-collapse: collapse; font-size: .94rem; }
-  caption { text-align: left; font-weight: 600; padding-bottom: .5rem; }
+  caption { caption-side: top; color: inherit; text-align: left; font-weight: 600; padding-bottom: .5rem; }
   th { text-align: left; font-weight: 600; border-bottom: 1px solid var(--ink); }
   th, td { padding: .5rem 1rem .5rem 0; vertical-align: top; }
   tbody td { border-bottom: 1px solid var(--rule); }
@@ -58,18 +57,49 @@
   footer { margin: 3.5rem 0 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); font-size: .9rem; color: var(--muted); }
 
   @media (max-width: 600px) {
-    .wrap { padding: 0 1.1rem; } .bar .wrap { gap: 0 1.1rem; } h1 { font-size: 1.7rem; margin-top: 2rem; }
+    .wrap { padding: 0 1.1rem; } .navbar .container-fluid { padding: 0 1.1rem; } h1 { font-size: 1.7rem; margin-top: 2rem; }
   }
-  @media print { .bar, .jump { display: none; } body { font-size: 10.5pt; } pre { white-space: pre-wrap; } pre, figure, tr { break-inside: avoid; } h2, h3, h4 { break-after: avoid; } }
+  @media print { .navbar { display: none; } body { font-size: 10.5pt; } pre { white-space: pre-wrap; } pre, figure, tr { break-inside: avoid; } h2, h3, h4 { break-after: avoid; } }
 </style>
 </head>
 <body>
-<nav class="bar" aria-label="Main">
-  <div class="wrap">
-    <a class="name" href="#top">MCAAT</a>
-    <a href="#manual">User manual</a>
-    <a href="#details">Details</a>
-    <a href="https://github.com/RNABioInfo/mcaat">GitHub</a>
+<nav class="navbar navbar-expand-md sticky-top" aria-label="Main">
+  <div class="container-fluid">
+    <a class="navbar-brand" href="#top">MCAAT</a>
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#menu" aria-controls="menu" aria-expanded="false" aria-label="Show or hide the menu">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <div class="collapse navbar-collapse" id="menu">
+      <ul class="navbar-nav ms-auto">
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle" href="#manual" role="button" data-bs-toggle="dropdown" aria-expanded="false">User manual</a>
+          <ul class="dropdown-menu">
+            <li><a class="dropdown-item" href="#manual">Overview</a></li>
+            <li><a class="dropdown-item" href="#quickstart">Quick start</a></li>
+            <li><a class="dropdown-item" href="#installation">Installation</a></li>
+            <li><a class="dropdown-item" href="#usage">Running MCAAT</a></li>
+            <li><a class="dropdown-item" href="#parameters">Parameters</a></li>
+            <li><a class="dropdown-item" href="#output">Output</a></li>
+            <li><a class="dropdown-item" href="#further">Further commands</a></li>
+          </ul>
+        </li>
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle" href="#details" role="button" data-bs-toggle="dropdown" aria-expanded="false">Details</a>
+          <ul class="dropdown-menu">
+            <li><a class="dropdown-item" href="#details">Overview</a></li>
+            <li><a class="dropdown-item" href="#introduction">Introduction</a></li>
+            <li><a class="dropdown-item" href="#method">Method</a></li>
+            <li><a class="dropdown-item" href="#results">Results</a></li>
+            <li><a class="dropdown-item" href="#interpretation">Limitations</a></li>
+            <li><a class="dropdown-item" href="#resources">Memory and threads</a></li>
+            <li><a class="dropdown-item" href="#reproducibility">Reproducibility</a></li>
+            <li><a class="dropdown-item" href="#citation">Citation and licence</a></li>
+            <li><a class="dropdown-item" href="#references">References</a></li>
+          </ul>
+        </li>
+        <li class="nav-item"><a class="nav-link" href="https://github.com/RNABioInfo/mcaat">GitHub</a></li>
+      </ul>
+    </div>
   </div>
 </nav>
 
@@ -79,8 +109,7 @@
 
 <section class="part" id="manual">
 <h2>User manual</h2>
-<p class="lead">How to install and run MCAAT, all parameters, and how to read the output. Applies to the source code of December 2026.</p>
-<ul class="jump" aria-label="User manual: sections"><li><a href="#quickstart">Quick start</a></li><li><a href="#installation">Installation</a></li><li><a href="#usage">Running MCAAT</a></li><li><a href="#parameters">Parameters</a></li><li><a href="#output">Output</a></li><li><a href="#further">Further commands</a></li></ul>
+<p class="part-intro">How to install and run MCAAT, all parameters, and how to read the output. Applies to the source code of December 2026.</p>
 
 <section id="quickstart">
 <h3>Quick start</h3>
@@ -97,7 +126,7 @@ cmake --build build -j 8
 <section id="installation">
 <h3>Installation</h3>
 <h4>From source</h4>
-<p>MCAAT is developed for Linux. Compilation requires Git, CMake 3.12 or later, a C++17 compiler with OpenMP, and zlib.</p>
+<p>MCAAT is developed for Linux. Compilation requires Git, CMake 3.16 or later, a C++17 compiler with OpenMP, and zlib.</p>
 <pre tabindex="0"><code>git clone --recurse-submodules https://github.com/RNABioInfo/mcaat.git
 cd mcaat
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -148,7 +177,7 @@ autoclean=false</code></pre>
 
 <section id="parameters">
 <h3>Parameters</h3>
-<div class="table"><table>
+<div class="table-wrap"><table>
 <caption>Input, output and execution. Either <code>--input-files</code> or <code>--graph</code> is required.</caption>
 <thead><tr><th>Option</th><th>Default</th><th>Description</th></tr></thead>
 <tbody>
@@ -163,7 +192,7 @@ autoclean=false</code></pre>
 <tr><td><code>--help</code></td><td></td><td>Show all options</td></tr>
 </tbody></table></div>
 
-<div class="table"><table>
+<div class="table-wrap"><table>
 <caption>Array detection. Lengths are in base pairs.</caption>
 <thead><tr><th>Option</th><th>Default</th><th>Description</th></tr></thead>
 <tbody>
@@ -185,7 +214,7 @@ autoclean=false</code></pre>
 
 <section id="output">
 <h3>Output</h3>
-<div class="table"><table>
+<div class="table-wrap"><table>
 <caption>Files in the output folder.</caption>
 <thead><tr><th>File</th><th>Kept</th><th>Content</th></tr></thead>
 <tbody>
@@ -225,19 +254,18 @@ GTTTTGGGACCATTCAAAACAGCATAGCTCTAAAAC
 <p>Both commands require the array files and the graph of the same data set, so the preceding run must use <code>--autoclean false</code>. They are under development, and their results should be verified independently.</p>
 <h4>Detection of Cas genes</h4>
 <pre tabindex="0"><code>mcaat detect-cas-genes --arrays run1 --graph run1/graph \
-      --profiles-dir CasFinder/profiles --rules-csv docs/_rules.csv</code></pre>
-<p>The command searches the graph around each array for Cas genes with profile hidden Markov models and assigns a subtype. The profiles (<code>*.hmm</code>) are not part of MCAAT; the profiles of CasFinder can be used. The classification rules are supplied in <code>docs/_rules.csv</code>. Results are written to <code>CAS_Systems_1.txt</code> in <code>run1/cas_detection</code>, or in the folder given with <code>--output-folder</code>.</p>
+      --profiles-dir CasFinder/profiles --rules-csv data/cas_rules.csv</code></pre>
+<p>The command searches the graph around each array for Cas genes with profile hidden Markov models and assigns a subtype. The profiles (<code>*.hmm</code>) are not part of MCAAT; the profiles of CasFinder can be used. The classification rules are supplied in <code>data/cas_rules.csv</code>. Results are written to <code>CAS_Systems_1.txt</code> in <code>run1/cas_detection</code>, or in the folder given with <code>--output-folder</code>.</p>
 <p>A configuration file (<code>--config</code>) can set <code>min-normalized-score</code> (default 0.15), <code>beam-width</code> (50) and <code>sensitivity</code> (false). The sensitivity mode replaces the first two with its own values. The keys <code>intergenic-min</code>, <code>intergenic-max</code>, <code>max-cassette-bp</code> and <code>max-genes</code> are accepted but have no effect at present.</p>
 <h4>Extraction of protospacer regions</h4>
 <pre tabindex="0"><code>mcaat phage-curate --arrays run1 --graph run1/graph --output run1/phage</code></pre>
-<p>The command searches for occurrences of the spacers outside the arrays and extends them in both directions through the graph. Sequences of more than 500 and up to 2,500 bp are written to <code>ContiguousPaths.fasta</code>. The width of the search is set with <code>--beam-width</code> (default 50).</p>
+<p>The command searches for occurrences of the spacers outside the arrays and extends them in both directions through the graph. Sequences of more than 500 and up to 2,500 bp are written to <code>ContiguousPaths.fasta</code>. The option <code>--beam-width</code> is accepted but has no effect at present.</p>
 </section>
 </section>
 
 <section class="part" id="details">
 <h2>Details</h2>
-<p class="lead">How MCAAT works, how well it performs, and what to consider when interpreting the results.</p>
-<ul class="jump" aria-label="Details: sections"><li><a href="#introduction">Introduction</a></li><li><a href="#method">Method</a></li><li><a href="#results">Results</a></li><li><a href="#interpretation">Limitations</a></li><li><a href="#resources">Memory and threads</a></li><li><a href="#reproducibility">Reproducibility</a></li><li><a href="#citation">Citation and licence</a></li><li><a href="#references">References</a></li></ul>
+<p class="part-intro">How MCAAT works, how well it performs, and what to consider when interpreting the results.</p>
 
 <section id="introduction">
 <h3>Introduction</h3>
@@ -353,7 +381,22 @@ GTTTTGGGACCATTCAAAACAGCATAGCTCTAAAAC
 </section>
 </section>
 
-<footer>Last revised 26 December 2026. <a href="https://github.com/RNABioInfo/mcaat/issues">Report a problem</a></footer>
+<footer>Last revised 27 December 2026. <a href="https://github.com/RNABioInfo/mcaat/issues">Report a problem</a></footer>
 </main>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+<script>
+  // On a small screen, a click on a section closes the menu first and then goes to the section.
+  const menu = document.getElementById("menu");
+  menu.querySelectorAll(".dropdown-item").forEach((link) => link.addEventListener("click", (event) => {
+    if (!menu.classList.contains("show")) return;
+    event.preventDefault();
+    menu.addEventListener("hidden.bs.collapse", () => {
+      history.pushState(null, "", link.hash);
+      document.querySelector(link.hash).scrollIntoView();
+    }, { once: true });
+    bootstrap.Collapse.getOrCreateInstance(menu).hide();
+  }));
+</script>
 </body>
 </html>

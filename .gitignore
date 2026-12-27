@@ -3,7 +3,8 @@
 /.libmegahit_core.a
 /proof_of_concept/data/
 /bin/
-/data/
+/data/*
+!/data/*.csv
 /build/
 /build-*/
 /CMakeFiles/

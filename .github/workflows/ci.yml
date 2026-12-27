@@ -1,0 +1,51 @@
+# Runs the commands of CONTRIBUTING.md for every push and pull request.
+name: CI
+
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+    branches: [ "master" ]
+
+permissions:
+  contents: read
+
+jobs:
+  style:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+    - name: Install the tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y doxygen
+        pipx install clang-format==19.1.7
+    - name: Format
+      run: clang-format --dry-run --Werror $(git ls-files 'src/*.cpp' 'src/*.h' 'tools/*.cpp' 'tools/*.h' 'unit_test/*.cpp' 'unit_test/*.h')
+    - name: API reference
+      run: |
+        mkdir -p build-docs
+        doxygen docs/Doxyfile
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [ "OFF", "ON" ]
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      with:
+        submodules: recursive
+    - name: Install the libraries
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y cmake g++ zlib1g-dev
+    - name: Build
+      run: |
+        cmake -S . -B build-test -DMCAAT_BUILD_TESTS=ON -DSANITIZER=${{ matrix.sanitizer }}
+        cmake --build build-test -j 4
+    - name: Unit tests
+      run: ctest --test-dir build-test --output-on-failure -j 4

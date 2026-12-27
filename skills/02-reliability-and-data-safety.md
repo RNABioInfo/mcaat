@@ -46,6 +46,6 @@ description: Use when code creates, overwrites or deletes files, handles errors,
 
 **Status 2026-12-26**, change: reorganization and fixes F1, F3, F4, F5, F6, F9, F12, `--thread`. Ticked = proven for this change. Reset the boxes for the next change.
 
-- [x] A test puts an unrelated file next to the output and checks that it survives. *`FindArraysCommand.CleanupKeepsUnrelatedFiles`.*
+- [x] A test puts an unrelated file next to the output and checks that it survives. *`FindArraysCommandTest.CleanupKeepsUnrelatedFiles`.*
 - [ ] Failure returns a non-zero code and names the cause. *Done for settings, options, missing files and an unwritable `cycles.txt`. Open: a corrupt `.gz` input still exits with 0.*
-- [x] Nothing is created before validation has passed. *`FindArraysCommand.InvalidSettingsChangeNothing`.*
+- [x] Nothing is created before validation has passed. *`FindArraysCommandTest.InvalidSettingsChangeNothing`.*

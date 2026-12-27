@@ -1,176 +1,202 @@
-#include "mcaat/config/settings.h"
+#include "config/settings.h"
 
 #include <algorithm>
-#include <cctype>
-#include <chrono>
-#include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
-#include <stdexcept>
 #include <thread>
 
-#include "mcaat/config/system_info.h"
-#include "mcaat/config/value_parser.h"
+#include "config/system_info.h"
+#include "config/text.h"
+#include "config/value_parser.h"
 
-string Settings::get_timestamp() {
-    auto now = chrono::system_clock::now();
-    auto in_time_t = chrono::system_clock::to_time_t(now);
-    stringstream ss;
-    ss << put_time(localtime(&in_time_t), "%Y-%m-%d_%H-%M-%S");
-    return ss.str();
+namespace mcaat {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr size_t kMaxInputFiles = 2;
+
+using Text = const std::string&;
+using Setter = void (*)(Settings& settings, Text name, Text value);
+
+void SetInputFileList(Settings& settings, Text, Text value) {
+    std::string list = value;
+    std::replace_if(list.begin(), list.end(), [](char c) { return c == ',' || c == ';'; }, ' ');
+    settings.SetInputFiles(SplitWords(list));
 }
 
-size_t Settings::max_threads() const {
-    return thread::hardware_concurrency();
+void SetThreads(Settings& settings, Text name, Text value) {
+    settings.threads = ParseCount(name, value, 1);
 }
 
-map<string, pair<bool, string>> Settings::validate_settings() const {
-    map<string, pair<bool, string>> settings_message_map;
-    auto report = [&](const string& name, bool valid, const string& value, const string& problem) {
-        settings_message_map[name] = make_pair(valid, valid ? value : problem);
+const std::map<std::string, Setter> kSetters = {
+    {"input-files", SetInputFileList},
+    {"graph", [](Settings& s, Text, Text value) { s.graph_input = value; }},
+    {"ram", [](Settings& s, Text name, Text value) { s.ram = ParseMemoryGb(name, value); }},
+    {"threads", SetThreads},
+    {"thread", SetThreads},
+    {"output-folder", [](Settings& s, Text, Text value) { s.output_folder = value; }},
+    {"graph-folder", [](Settings& s, Text, Text value) { s.graph_folder = value; }},
+    {"cycles-folder", [](Settings& s, Text, Text value) { s.cycles_folder = value; }},
+    {"output-file", [](Settings& s, Text, Text value) { s.output_file = value; }},
+    {"cycle-max-length",
+     [](Settings& s, Text name, Text value) {
+         s.cycle_finder_settings.cycle_max_length = ParseLength(name, value);
+     }},
+    {"cycle-min-length",
+     [](Settings& s, Text name, Text value) {
+         s.cycle_finder_settings.cycle_min_length = ParseLength(name, value);
+     }},
+    {"threshold-multiplicity",
+     [](Settings& s, Text name, Text value) {
+         s.cycle_finder_settings.threshold_multiplicity = ParseCount(name, value);
+     }},
+    {"low-abundance",
+     [](Settings& s, Text name, Text value) {
+         s.cycle_finder_settings.low_abundance = ParseBool(name, value);
+     }},
+    {"autoclean", [](Settings& s, Text name, Text value) { s.autoclean = ParseBool(name, value); }},
+    {"spacer-min-length",
+     [](Settings& s, Text name, Text value) {
+         s.dna_sequence_settings.spacer_min_length = ParseLength(name, value);
+     }},
+    {"spacer-max-length",
+     [](Settings& s, Text name, Text value) {
+         s.dna_sequence_settings.spacer_max_length = ParseLength(name, value);
+     }},
+    {"repeat-min-length",
+     [](Settings& s, Text name, Text value) {
+         s.dna_sequence_settings.repeat_min_length = ParseLength(name, value);
+     }},
+    {"repeat-max-length",
+     [](Settings& s, Text name, Text value) {
+         s.dna_sequence_settings.repeat_max_length = ParseLength(name, value);
+     }},
+};
+
+SettingCheck CheckInputFiles(const std::string& input_files) {
+    const std::vector<std::string> files = SplitWords(input_files);
+    std::string missing;
+    for (const std::string& file : files) {
+        if (!fs::exists(file)) missing += " " + file;
+    }
+    if (!missing.empty()) return {false, "File(s) not found:" + missing};
+    if (files.empty() || files.size() > kMaxInputFiles) {
+        return {false, "One or two input files are required, got " + std::to_string(files.size())};
+    }
+    return {true, input_files};
+}
+
+SettingCheck CheckInputGraph(const std::string& graph_input) {
+    const std::string info_file = GraphPrefixOf(graph_input) + ".sdbg_info";
+    if (fs::exists(info_file)) return {true, graph_input};
+    return {false, "No SDBG graph found at " + graph_input + " (expected file " + info_file + ")"};
+}
+
+SettingCheck InvalidValue(const std::string& shown, const std::string& reason) {
+    return {false, "Value " + shown + " is invalid (" + reason + ")"};
+}
+
+SettingCheck CheckRam(double ram_gb) {
+    std::ostringstream shown;
+    shown << std::fixed << std::setprecision(2) << ram_gb << " GB";
+    const double total_gb = TotalSystemRamGb();
+    const bool fits = total_gb <= 0.0 || ram_gb <= total_gb;
+    if (ram_gb >= kMinRamGb && fits) return {true, shown.str()};
+    return InvalidValue(shown.str(), fits ? "must be at least 1 GB" : "exceeds the system memory");
+}
+
+SettingCheck CheckThreads(size_t threads, size_t max_threads) {
+    const std::string shown = std::to_string(threads);
+    if (threads > 0 && (max_threads == 0 || threads <= max_threads)) {
+        return {true, shown + " thread(s)"};
+    }
+    return InvalidValue(shown, "must be between 1 and " + std::to_string(max_threads));
+}
+
+SettingCheck CheckRange(int low, int high) {
+    const std::string range = std::to_string(low) + "-" + std::to_string(high);
+    if (low <= high) return {true, range};
+    return {false, "Minimum is greater than maximum: " + range};
+}
+
+}  // namespace
+
+size_t Settings::MaxThreads() const {
+    return std::thread::hardware_concurrency();
+}
+
+std::string Settings::GraphPrefix() const {
+    return graph_input.empty() ? graph_folder + kGraphFileStem : GraphPrefixOf(graph_input);
+}
+
+std::map<std::string, SettingCheck> Settings::ValidateSettings() const {
+    const CycleFinderSettings& cycle = cycle_finder_settings;
+    const DnaSequenceSettings& dna = dna_sequence_settings;
+    std::map<std::string, SettingCheck> checks = {
+        {"RAM", CheckRam(ram)},
+        {"Threads", CheckThreads(threads, MaxThreads())},
+        {"Output Folder",
+         {!output_folder.empty(), output_folder.empty() ? "Invalid output folder" : output_folder}},
+        {"Cycle Length", CheckRange(cycle.cycle_min_length, cycle.cycle_max_length)},
+        {"Spacer Length", CheckRange(dna.spacer_min_length, dna.spacer_max_length)},
+        {"Repeat Length", CheckRange(dna.repeat_min_length, dna.repeat_max_length)},
     };
-
     if (graph_input.empty()) {
-        istringstream iss(input_files);
-        string token, missing;
-        size_t file_count = 0;
-        for (; iss >> token; ++file_count)
-            if (!fs::exists(token)) missing += " " + token;
-        report("Input Files", file_count >= 1 && file_count <= 2 && missing.empty(), input_files,
-               missing.empty() ? "One or two input files are required, got " + to_string(file_count)
-                               : "File(s) not found:" + missing);
+        checks["Input Files"] = CheckInputFiles(input_files);
     } else {
-        const string prefix = graph_prefix();
-        report("Input Graph", fs::exists(prefix + ".sdbg_info"), graph_input,
-               "No SDBG graph found at " + graph_input + " (expected file " + prefix + ".sdbg_info)");
+        checks["Input Graph"] = CheckInputGraph(graph_input);
     }
-
-    ostringstream ram_text;
-    ram_text << fixed << setprecision(2) << ram << " GB";
-    const double total_ram = get_total_system_ram();
-    const bool ram_fits = total_ram <= 0.0 || ram <= total_ram;
-    report("RAM", ram >= 1.0 && ram_fits, ram_text.str(),
-           "Value " + ram_text.str() + " is invalid (" +
-               (ram_fits ? "must be at least 1 GB" : "exceeds the system memory") + ")");
-
-    // hardware_concurrency() may return 0 when the number is unknown.
-    const size_t max_t = max_threads();
-    report("Threads", threads > 0 && (max_t == 0 || threads <= max_t), to_string(threads) + " thread(s)",
-           "Value " + to_string(threads) + " is invalid (must be between 1 and " + to_string(max_t) + ")");
-
-    report("Output Folder", !output_folder.empty(), output_folder, "Invalid output folder");
-
-    auto report_range = [&](const string& name, int low, int high) {
-        const string range = to_string(low) + "-" + to_string(high);
-        report(name, low <= high, range, "Minimum is greater than maximum: " + range);
-    };
-    report_range("Cycle Length", cycle_finder_settings.cycle_min_length, cycle_finder_settings.cycle_max_length);
-    report_range("Spacer Length", dna_sequence_settings.spacer_min_length, dna_sequence_settings.spacer_max_length);
-    report_range("Repeat Length", dna_sequence_settings.repeat_min_length, dna_sequence_settings.repeat_max_length);
-
-    return settings_message_map;
+    return checks;
 }
 
-string Settings::graph_prefix() const {
-    if (graph_input.empty()) return graph_folder + "/graph";
-    return fs::is_directory(graph_input) ? graph_input + "/graph" : graph_input;
+std::string Settings::ReportInvalidSettings() const {
+    std::string invalid_names;
+    for (const auto& [name, check] : ValidateSettings()) {
+        if (check.valid) continue;
+        invalid_names += (invalid_names.empty() ? "" : ", ") + name;
+        std::cerr << "  [✗] " << name << ": " << check.text << "\n";
+    }
+    return invalid_names;
 }
 
-string Settings::print_settings() {
-    string erroneous_properties;
-    auto settings_map = validate_settings();
-    for (const auto& [key, value] : settings_map) {
-        if (!value.first) {
-            erroneous_properties += (erroneous_properties.empty() ? "" : ", ") + key;
-            cerr << "  [✗] " << key << ": " << value.second << "\n";
-        }
+void Settings::SetInputFiles(const std::vector<std::string>& files) {
+    input_files.clear();
+    for (size_t i = 0; i < files.size(); ++i) {
+        input_files += (i == 0 ? "" : " ") + files[i];
     }
-    return erroneous_properties;
+}
+
+bool Settings::Assign(const std::string& key, const std::string& value,
+                      const std::string& shown_name) {
+    const auto setter = kSetters.find(key);
+    if (setter == kSetters.end()) return false;
+    setter->second(*this, shown_name, value);
+    return true;
 }
 
 bool Settings::LoadFromFile(const std::string& path) {
-    std::ifstream file(path);
-    if (!file.is_open()) {
-        std::cerr << "Could not open settings file: " << path << std::endl;
+    std::ifstream in(path);
+    if (!in) {
+        std::cerr << "Could not open settings file: " << path << "\n";
         return false;
     }
-    std::string line;
-    auto trim = [](std::string s) {
-        // trim in place
-        const char* ws = " \t\n\r\f\v";
-        s.erase(0, s.find_first_not_of(ws));
-        s.erase(s.find_last_not_of(ws) + 1);
-        return s;
-    };
-    while (std::getline(file, line)) {
-        // Remove comments
-        size_t posc = line.find('#');
-        if (posc != std::string::npos) line = line.substr(0, posc);
-        size_t pos2 = line.find("//");
-        if (pos2 != std::string::npos) line = line.substr(0, pos2);
-        string s = trim(line);
-        if (s.empty()) continue;
-        size_t eq = s.find('=');
-        if (eq == std::string::npos) continue;
-        string key = trim(s.substr(0, eq));
-        string val = trim(s.substr(eq + 1));
-
-        // Normalize key: replace underscores with dashes so both formats are accepted
-        std::replace(key.begin(), key.end(), '_', '-');
-
-        // Interpret known keys
-        if (key == "input-files") {
-            // allow space/comma/semicolon-separated file list; normalize to single-space separated
-            vector<string> tokens;
-            string cur;
-            for (char c : val) {
-                if (c == ',' || c == ';') c = ' ';
-                if (!isspace(static_cast<unsigned char>(c))) {
-                    cur.push_back(c);
-                } else {
-                    if (!cur.empty()) {
-                        tokens.push_back(cur);
-                        cur.clear();
-                    }
-                }
-            }
-            if (!cur.empty()) tokens.push_back(cur);
-            // join with single space so older code (SDBGBuild) gets consistent formatting
-            this->input_files.clear();
-            for (size_t i = 0; i < tokens.size(); ++i) {
-                this->input_files += tokens[i];
-                if (i + 1 < tokens.size()) this->input_files += " ";
-            }
-        } else if (key == "graph") {
-            this->graph_input = val;
-        } else if (key == "ram") {
-            this->ram = value_parser::parse_memory_gb(key, val);
-        } else if (key == "threads" || key == "thread") {
-            this->threads = value_parser::parse_count(key, val, 1);
-        } else if (key == "output-folder") { this->output_folder = val; }
-        else if (key == "graph-folder") { this->graph_folder = val; }
-        else if (key == "cycles-folder") { this->cycles_folder = val; }
-        else if (key == "output-file") { this->output_file = val; }
-        else if (key == "cycle-max-length") { this->cycle_finder_settings.cycle_max_length = value_parser::parse_length(key, val); }
-        else if (key == "cycle-min-length") { this->cycle_finder_settings.cycle_min_length = value_parser::parse_length(key, val); }
-        else if (key == "threshold-multiplicity") { this->cycle_finder_settings.threshold_multiplicity = value_parser::parse_count(key, val); }
-        else if (key == "low-abundance") {
-            this->cycle_finder_settings.low_abundance = value_parser::parse_bool(key, val);
-        }
-        else if (key == "autoclean") {
-            this->autoclean = value_parser::parse_bool(key, val);
-        }
-        else if (key == "spacer-min-length") { this->dna_sequence_settings.spacer_min_length = value_parser::parse_length(key, val); }
-        else if (key == "spacer-max-length") { this->dna_sequence_settings.spacer_max_length = value_parser::parse_length(key, val); }
-        else if (key == "repeat-min-length") { this->dna_sequence_settings.repeat_min_length = value_parser::parse_length(key, val); }
-        else if (key == "repeat-max-length") { this->dna_sequence_settings.repeat_max_length = value_parser::parse_length(key, val); }
-        else {
-            // Not an error, so that files written for a newer version still load.
-            std::cerr << "Warning: unknown key '" << key << "' in settings file " << path << std::endl;
+    const KeyValueSyntax syntax{{"#", "//"}, " \t\n\r\f\v"};
+    for (const auto& [key, value] : ReadKeyValues(in, syntax)) {
+        // Only a warning, so that files written for a newer version still load.
+        if (!Assign(key, value, key)) {
+            std::cerr << "Warning: unknown key '" << key << "' in settings file " << path << "\n";
         }
     }
-    file.close();
     return true;
 }
+
+std::string GraphPrefixOf(const std::string& graph_path) {
+    return fs::is_directory(graph_path) ? graph_path + kGraphFileStem : graph_path;
+}
+
+}  // namespace mcaat

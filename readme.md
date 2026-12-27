@@ -19,7 +19,7 @@ Outperforms assembly-based workflows and other assembly-free CRISPR detectors on
 
 ## Requirements
 
-- CMake ≥ 3.12, C++17, zlib, OpenMP
+- CMake ≥ 3.16, C++17, zlib, OpenMP
 - Docker (recommended for production use)
 
 ## Build
@@ -159,26 +159,26 @@ autoclean=true
 ## Development
 
 ```
-apps/mcaat/      program entry point
-include/mcaat/   headers, one folder per module
-src/             sources, same folders as include/mcaat
+src/             sources and headers, one folder per module
+  main.cpp       program entry point
 unit_test/       tests, same folders as src
+data/            Cas subtype rules
+tools/           developer reports and benchmark script
+docs/            user manual and notes
 skills/          development standards
 cmake/           build modules
 libs/            third-party code (submodules)
 ```
 
-| Module | Content |
+| Module in `src/` | Content |
 |---|---|
-| `cli` | commands and option parsing |
-| `config` | settings and value parsing |
-| `pipeline` | steps of a run, created files |
+| `commands` | the three commands and the steps of a run |
+| `config` | settings and option parsing |
 | `io` | reading FASTA/FASTQ |
-| `graph` | graph construction and sequence lookup |
-| `crispr_array` | cycle search, filters, array reconstruction, spacer order |
+| `graph` | build and query the de Bruijn graph |
+| `crispr_arrays` | cycle search, array reconstruction, spacer order |
 | `cas` | Cas gene detection |
-| `protospacer_detection` | protospacer and phage sequences |
-| `diagnostics` | debugging and benchmark output |
+| `protospacers` | protospacer and phage sequences |
 
 ```bash
 cmake -S . -B build-test -DMCAAT_BUILD_TESTS=ON
@@ -186,7 +186,7 @@ cmake --build build-test -j
 ctest --test-dir build-test --output-on-failure
 ```
 
-Read [skills/README.md](skills/README.md) before you change code, and [unit_test/README.md](unit_test/README.md) for the tests.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you change code, and [unit_test/README.md](unit_test/README.md) for the tests.
 
 ## v2.0.0 (planned)
 - **CAS detection**: identify and annotate CAS genes flanking detected CRISPR arrays

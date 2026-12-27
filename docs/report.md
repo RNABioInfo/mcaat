@@ -1,5 +1,7 @@
 # MCAAT: Cycle Finder — Algorithmic & Optimization Report ✅
 
+> Describes the code of version 0.5.1. Functions named here, such as `DepthLevelSearch`, were replaced since then. See `skills/06-architecture-and-code-organization.md` for the current files.
+
 **Scope:** This document describes *only* the algorithmic changes and optimizations introduced in the `optimizations` branch for the cycle finder logic. It is organized so you can read step-by-step what changed, why it was done, and the expected impact.
 
 ---
@@ -31,7 +33,7 @@
      - Introduced a global `std::vector<uint64_t> s_visited_words` as a bitset (one bit per node).
      - Provided helper inline functions: `InitializeVisitedGlobal(n)`, `IsVisitedGlobal(node)`, and `MarkVisitedGlobal(node)` implemented using GCC/Clang atomic builtins (`__atomic_load_n`, `__atomic_fetch_or`) with `__ATOMIC_RELAXED` ordering.
    - Files/locations:
-     - `src/crispr_array/cycle_finder.cpp` (static `s_visited_words` and helpers) and uses in `FindCycle`, `FindCycleUtil`, and background checks.
+     - `src/crispr_arrays/cycle_finder.cpp` (static `s_visited_words` and helpers) and uses in `FindCycle`, `FindCycleUtil`, and background checks.
    - Why / Benefit:
      - Avoids `vector<std::atomic>` pitfalls (copy/resize/copyability) and the overhead of locks around visited updates.
      - One atomic word operation per change (bit flip) is cheap and scales well.
@@ -98,8 +100,8 @@
 
 ## Files touched (algorithmic/optimization only)
 
-- `src/crispr_array/cycle_finder.cpp` — main implementation of lock-free visited bitmap, per-thread collectors, DLS pools, traversal micro-optimizations, merging logic.
-- `include/mcaat/crispr_array/cycle_finder.h` — updated helpers and declarations related to visited bookkeeping (if applicable).
+- `src/crispr_arrays/cycle_finder.cpp` — main implementation of lock-free visited bitmap, per-thread collectors, DLS pools, traversal micro-optimizations, merging logic.
+- `src/crispr_arrays/cycle_finder.h` — updated helpers and declarations related to visited bookkeeping (if applicable).
 
 ---
 

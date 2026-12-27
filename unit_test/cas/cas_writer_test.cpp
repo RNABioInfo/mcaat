@@ -1,14 +1,20 @@
-#include "mcaat/cas/cas_writer.h"
+#include "cas/cas_writer.h"
 
+#include <filesystem>
 #include <gtest/gtest.h>
+#include <string>
 
 #include "support/test_support.h"
+
+namespace mcaat {
+
+namespace fs = std::filesystem;
 
 using namespace test_support;
 
 namespace {
 
-CasCassette cassette_with_gene(size_t protein_length) {
+CasCassette CassetteWithGene(size_t protein_length) {
     DetectedCasGene gene;
     gene.gene_family = "cas9";
     gene.amino_acids = std::string(protein_length, 'K');
@@ -23,24 +29,27 @@ CasCassette cassette_with_gene(size_t protein_length) {
 }  // namespace
 
 TEST(CasWriter, WritesSystemsWithGenes) {
-    TempDir dir;
-    CapturedOutput quiet;
+    const TempDir dir;
+    const CapturedOutput quiet;
     {
-        CasWriter writer(dir.path());
-        EXPECT_EQ(writer.Write({{"ACGTACGT", {CasCassette{}, cassette_with_gene(100)}}}), 1);
+        CasWriter writer(dir.Path());
+        EXPECT_EQ(writer.Write({{"ACGTACGT", {CasCassette{}, CassetteWithGene(100)}}}), 1);
     }  // the file is complete once the writer is gone
-    const std::string text = read_file(dir.path("CAS_Systems_1.txt"));
-    for (const char* part : {"II-A", "cas9", "ACGTACGT", "0.82"})
+    const std::string text = ReadFile(dir.Path("CAS_Systems_1.txt"));
+    for (const char* part : {"II-A", "cas9", "ACGTACGT", "0.82"}) {
         EXPECT_NE(text.find(part), std::string::npos) << part;
+    }
     EXPECT_NE(text.find(std::string(70, 'K') + "\n"), std::string::npos);
     EXPECT_EQ(text.find(std::string(71, 'K')), std::string::npos);
 }
 
 TEST(CasWriter, StartsANewFileAtTheLineLimit) {
-    TempDir dir;
-    CapturedOutput quiet;
-    CasWriter writer(dir.path(), 30);
-    std::vector<std::pair<std::string, std::vector<CasCassette>>> results(10, {"ACGT", {cassette_with_gene(200)}});
+    const TempDir dir;
+    const CapturedOutput quiet;
+    CasWriter writer(dir.Path(), 30);
+    const ArrayCassettes results(10, {"ACGT", {CassetteWithGene(200)}});
     EXPECT_EQ(writer.Write(results), 10);
-    EXPECT_TRUE(fs::exists(dir.path("CAS_Systems_2.txt")));
+    EXPECT_TRUE(fs::exists(dir.Path("CAS_Systems_2.txt")));
 }
+
+}  // namespace mcaat

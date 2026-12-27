@@ -1,200 +1,152 @@
-#include "mcaat/cas/cas_writer.h"
-#include <chrono>
-#include <iomanip>
-#include <sstream>
-#include <iostream>
+#include "cas/cas_writer.h"
+
+#include <cstddef>
 #include <filesystem>
-#include <algorithm>
-#include <cmath>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+
+#include "config/text.h"
+
+namespace mcaat {
 
 namespace fs = std::filesystem;
 
-// ── helpers ──────────────────────────────────────────────────────────────────
+namespace {
 
-static std::string timestamp_now() {
-    auto now   = std::chrono::system_clock::now();
-    auto tt    = std::chrono::system_clock::to_time_t(now);
-    std::ostringstream ss;
-    ss << std::put_time(std::localtime(&tt), "%Y-%m-%d %H:%M:%S");
-    return ss.str();
+constexpr size_t kProteinLineWidth = 70;
+constexpr size_t kSeparatorWidth = 80;
+
+/// Lines of the longest file header. A file that has no more lines takes any system.
+constexpr int kHeaderLines = 5;
+
+/// Lines of a system without its genes: separator, system, repeat and two blank lines.
+constexpr int kSystemLines = 5;
+
+/// Lines of a gene without its protein: the scores and a blank line.
+constexpr int kGeneLines = 2;
+
+/// The first line of a system: its number, type, size and side, and why the search stopped.
+std::string FormatSystemLine(const CasCassette& cassette, int array_number) {
+    std::ostringstream line;
+    line << "Array  " << std::setw(4) << array_number << "   subtype  "
+         << (cassette.detected_type.empty() ? kUnknownType : cassette.detected_type) << "   span  "
+         << cassette.total_distance_bp << " bp   direction  "
+         << (cassette.direction == SearchDirection::kDownstream ? "downstream" : "upstream");
+    if (!cassette.stop_reason_code.empty() && cassette.stop_reason_code != kLimitReached) {
+        line << "   stopped  " << cassette.stop_reason_code;
+    }
+    return line.str();
 }
 
-static std::string direction_label(SearchDirection d) {
-    return (d == SearchDirection::DOWNSTREAM) ? "downstream" : "upstream";
+std::string FormatGeneLine(const DetectedCasGene& gene) {
+    std::ostringstream line;
+    line << "  " << std::left << std::setw(12) << gene.gene_family << std::right << "score  "
+         << std::fixed << std::setprecision(2) << gene.normalized_score << "   length  "
+         << std::setw(4) << gene.amino_acids.size() << " aa   offset  " << std::setw(6)
+         << gene.distance_from_repeat << " bp";
+    if (gene.is_putative) line << "   [putative]";
+    return line.str();
 }
 
-// Left-pad an integer field so columns line up nicely
-static std::string lpad(int v, int width) {
-    std::string s = std::to_string(v);
-    if (static_cast<int>(s.size()) < width)
-        s = std::string(width - s.size(), ' ') + s;
-    return s;
+/// Lines of a system in the file.
+int CountLines(const CasCassette& cassette) {
+    int lines = kSystemLines;
+    for (const DetectedCasGene& gene : cassette.genes) {
+        const size_t length = gene.amino_acids.size();
+        lines +=
+            kGeneLines + static_cast<int>((length + kProteinLineWidth - 1) / kProteinLineWidth);
+    }
+    return lines;
 }
 
-// ── CasWriter ────────────────────────────────────────────────────────────────
+}  // namespace
 
 CasWriter::CasWriter(const std::string& output_dir, int max_lines_per_file)
-    : output_dir_(output_dir), max_lines_per_file_(max_lines_per_file),
-      generated_ts_(timestamp_now()) {
+    : output_dir_(output_dir),
+      max_lines_per_file_(max_lines_per_file),
+      generated_at_(FormatLocalTime(kReadableTimeFormat)) {
     fs::create_directories(output_dir_);
-    OpenNextFile();
-}
-
-CasWriter::~CasWriter() {
-    CloseFile();
-}
-
-std::string CasWriter::CurrentFilePath() const {
-    return (fs::path(output_dir_) /
-            ("CAS_Systems_" + std::to_string(file_index_) + ".txt")).string();
-}
-
-void CasWriter::OpenNextFile() {
-    CloseFile();
-    out_.open(CurrentFilePath(), std::ios::out | std::ios::trunc);
-    if (!out_.is_open()) {
-        throw std::runtime_error("CasWriter: cannot open " + CurrentFilePath());
-    }
-    line_count_ = 0;
+    OpenFile(1);
     WriteFileHeader();
+    WriteLine("");
 }
 
-void CasWriter::CloseFile() {
-    if (out_.is_open()) out_.close();
-}
-
-void CasWriter::Emit(const std::string& line) {
-    // Roll to a new file when we're close to the line limit.
-    // We avoid splitting a system block mid-way by rolling at block boundaries
-    // (WriteSystemBlock checks headroom before writing).
-    out_ << line << '\n';
-    ++line_count_;
-}
-
-void CasWriter::EmitBlank() {
-    Emit("");
-}
-
-// ── File header ──────────────────────────────────────────────────────────────
-
-void CasWriter::WriteFileHeader() {
-    Emit("MCAAT  Cas Gene Detection  v2.0.0");
-    Emit("Generated  " + generated_ts_);
-    // Stats line is written as a placeholder; we don't know totals yet at construction.
-    // It will be updated by a second pass only if needed — for now leave informative stub.
-    EmitBlank();
-}
-
-// ── Public write entry ───────────────────────────────────────────────────────
-
-int CasWriter::Write(
-    const std::vector<std::pair<std::string, std::vector<CasCassette>>>& results)
-{
-    // First pass: count totals for the summary header
-    for (const auto& [repeat_seq, cassettes] : results) {
-        for (const auto& c : cassettes) {
-            if (!c.genes.empty()) {
-                ++total_arrays_;
-                total_genes_ += static_cast<int>(c.genes.size());
-            }
+int CasWriter::Write(const ArrayCassettes& results) {
+    for (const auto& [repeat, cassettes] : results) {
+        for (const CasCassette& cassette : cassettes) {
+            if (cassette.genes.empty()) continue;
+            ++total_systems_;
+            total_genes_ += static_cast<int>(cassette.genes.size());
         }
     }
-
-    // Re-open first file and write the full header now that we have totals
-    CloseFile();
-    file_index_ = 1;
-    out_.open(CurrentFilePath(), std::ios::out | std::ios::trunc);
-    line_count_ = 0;
-    Emit("MCAAT  Cas Gene Detection  v2.0.0");
-    Emit("Generated  " + generated_ts_);
-    Emit("Systems    " + std::to_string(total_arrays_));
-    Emit("Genes      " + std::to_string(total_genes_));
-    EmitBlank();
+    OpenFile(1);
+    WriteFileHeader();
+    WriteLine("Systems    " + std::to_string(total_systems_));
+    WriteLine("Genes      " + std::to_string(total_genes_));
+    WriteLine("");
 
     int array_number = 0;
-    for (const auto& [repeat_seq, cassettes] : results) {
+    for (const auto& [repeat, cassettes] : results) {
         ++array_number;
-        for (const auto& cassette : cassettes) {
-            if (cassette.genes.empty()) continue;
-            WriteSystemBlock(repeat_seq, cassette, array_number);
+        for (const CasCassette& cassette : cassettes) {
+            if (!cassette.genes.empty()) WriteSystem(repeat, cassette, array_number);
         }
     }
-
-    std::cout << "  ▸ Cas output: " << total_arrays_ << " systems, "
-              << total_genes_ << " genes  ("
+    std::cout << "  ▸ Cas output: " << total_systems_ << " systems, " << total_genes_ << " genes  ("
               << file_index_ << " file" << (file_index_ > 1 ? "s" : "") << ")\n";
     return systems_written_;
 }
 
-// ── System block ─────────────────────────────────────────────────────────────
+void CasWriter::WriteFileHeader() {
+    WriteLine("MCAAT  Cas Gene Detection  v2.0.0");
+    WriteLine("Generated  " + generated_at_);
+}
 
-void CasWriter::WriteSystemBlock(const std::string& repeat_seq,
-                                  const CasCassette& cassette,
-                                  int array_number)
-{
-    // Estimate lines this block will take so we can roll before writing
-    int est_lines = 5;  // separator + header + repeat + blank + trailing blank
-    for (const auto& gene : cassette.genes) {
-        est_lines += 2;  // gene stats line + blank line
-        int aa_len = static_cast<int>(gene.amino_acids.size());
-        est_lines += (aa_len > 0) ? ((aa_len + AA_LINE_WIDTH - 1) / AA_LINE_WIDTH) : 0;
+void CasWriter::WriteSystem(const std::string& repeat, const CasCassette& cassette,
+                            int array_number) {
+    if (line_count_ > kHeaderLines && line_count_ + CountLines(cassette) > max_lines_per_file_) {
+        OpenFile(file_index_ + 1);
+        WriteFileHeader();
+        WriteLine("");
     }
-
-    // If block won't fit and we've written something, roll to next file
-    if (line_count_ > 5 && line_count_ + est_lines > max_lines_per_file_) {
-        ++file_index_;
-        OpenNextFile();
+    WriteLine(std::string(kSeparatorWidth, '='));
+    WriteLine(FormatSystemLine(cassette, array_number));
+    WriteLine("Repeat     " + (repeat.empty() ? "(unknown)" : repeat));
+    WriteLine("");
+    for (const DetectedCasGene& gene : cassette.genes) {
+        WriteGene(gene);
     }
-
-    std::string sep(80, '=');
-    Emit(sep);
-
-    // Build header line with aligned fields
-    std::ostringstream hdr;
-    hdr << "Array  " << lpad(array_number, 4)
-        << "   subtype  " << (cassette.detected_type.empty() ? "Unknown" : cassette.detected_type)
-        << "   span  " << cassette.total_distance_bp << " bp"
-        << "   direction  " << direction_label(cassette.direction);
-    if (!cassette.stop_reason_code.empty() && cassette.stop_reason_code != "LIMIT_REACHED") {
-        hdr << "   stopped  " << cassette.stop_reason_code;
-    }
-    Emit(hdr.str());
-
-    // Repeat line
-    std::string repeat_display = repeat_seq.empty() ? "(unknown)" : repeat_seq;
-    Emit("Repeat     " + repeat_display);
-    EmitBlank();
-
-    // Genes
-    for (const auto& gene : cassette.genes) {
-        // Gene stats line
-        std::ostringstream gs;
-        int aa_len = static_cast<int>(gene.amino_acids.size());
-        // Score display: 2 decimal places, e.g. "0.82"
-        char score_buf[16];
-        std::snprintf(score_buf, sizeof(score_buf), "%.2f", gene.normalized_score);
-
-        gs << "  " << std::left << std::setw(12) << gene.gene_family
-           << "score  " << score_buf
-           << "   length  " << lpad(aa_len, 4) << " aa"
-           << "   offset  " << lpad(gene.distance_from_repeat, 6) << " bp";
-        if (gene.is_putative) gs << "   [putative]";
-        Emit(gs.str());
-
-        // Amino-acid sequence
-        WriteAASequence(gene.amino_acids);
-        EmitBlank();
-    }
-
     ++systems_written_;
 }
 
-void CasWriter::WriteAASequence(const std::string& aa) {
-    if (aa.empty()) {
-        Emit("  (no sequence)");
-        return;
+void CasWriter::WriteGene(const DetectedCasGene& gene) {
+    WriteLine(FormatGeneLine(gene));
+    if (gene.amino_acids.empty()) WriteLine("  (no sequence)");
+    for (size_t i = 0; i < gene.amino_acids.size(); i += kProteinLineWidth) {
+        WriteLine("  " + gene.amino_acids.substr(i, kProteinLineWidth));
     }
-    for (size_t i = 0; i < aa.size(); i += AA_LINE_WIDTH) {
-        Emit("  " + aa.substr(i, AA_LINE_WIDTH));
-    }
+    WriteLine("");
 }
+
+void CasWriter::WriteLine(const std::string& line) {
+    out_ << line << "\n";
+    ++line_count_;
+}
+
+/// Starts an empty file and closes the one before.
+void CasWriter::OpenFile(int file_index) {
+    if (out_.is_open()) out_.close();
+    file_index_ = file_index;
+    line_count_ = 0;
+    out_.open(CurrentFilePath(), std::ios::out | std::ios::trunc);
+    if (!out_) throw std::runtime_error("CasWriter: cannot open " + CurrentFilePath());
+}
+
+std::string CasWriter::CurrentFilePath() const {
+    const std::string name = "CAS_Systems_" + std::to_string(file_index_) + ".txt";
+    return (fs::path(output_dir_) / name).string();
+}
+
+}  // namespace mcaat

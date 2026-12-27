@@ -1,5 +1,6 @@
 # One test executable per module, so that ctest runs the modules in parallel.
-# unit_test/<module>/<file>_test.cpp tests src/<module>/<file>.cpp.
+# unit_test/<module>/<file>_test.cpp tests src/<module>/<file>.cpp;
+# unit_test/diagnostics tests tools/diagnostics.
 
 include(FetchContent)
 FetchContent_Declare(googletest
@@ -22,55 +23,69 @@ function(mcaat_add_module_tests module)
 endfunction()
 
 mcaat_add_module_tests(config
+    argument_parser_test.cpp
     settings_test.cpp
+    stopwatch_test.cpp
     system_info_test.cpp
+    text_test.cpp
     value_parser_test.cpp)
 
 mcaat_add_module_tests(io
-    reads_test.cpp)
+    fastq_reads_test.cpp)
 
 mcaat_add_module_tests(graph
-    array_to_nodes_test.cpp
-    graph_generic_func_test.cpp
-    sdbg_build_test.cpp)
+    graph_builder_test.cpp
+    graph_neighbors_test.cpp
+    graph_types_test.cpp
+    sequence_to_path_test.cpp)
 
-mcaat_add_module_tests(crispr_array
+mcaat_add_module_tests(crispr_arrays
+    array_builder_test.cpp
+    array_file_reader_test.cpp
+    array_writer_test.cpp
+    crispr_array_test.cpp
+    coverage_filter_test.cpp
+    crispr_region_test.cpp
+    cycle_array_extractor_test.cpp
+    cycle_cover_test.cpp
     cycle_finder_test.cpp
+    cycle_search_test.cpp
     disjoint_set_test.cpp
-    evaluation_test.cpp
-    filters_test.cpp
-    post_processing_test.cpp
+    mapped_array_test.cpp
+    graph_pruning_test.cpp
+    node_bitmap_test.cpp
     sequence_ops_test.cpp
-    spacer_ordering_test.cpp)
+    spacer_ordering_test.cpp
+    spacer_similarity_test.cpp
+    start_node_finder_test.cpp)
 
 mcaat_add_module_tests(cas
-    buckets_test.cpp
-    cas_cassette_detection_test.cpp
-    cas_gene_detector_test.cpp
-    cas_scoring_test.cpp
-    cas_start_codons_test.cpp
-    cas_type_rules_test.cpp
     cas_types_test.cpp
     cas_workflow_test.cpp
     cas_writer_test.cpp
-    filtered_array_test.cpp
-    profile_test.cpp)
+    cassette_finder_test.cpp
+    gene_detector_test.cpp
+    gene_finder_test.cpp
+    gene_scorer_test.cpp
+    hmm_profile_test.cpp
+    profile_library_test.cpp
+    profile_sizes_test.cpp
+    start_codon_finder_test.cpp
+    type_classifier_test.cpp)
 
-mcaat_add_module_tests(protospacer_detection
-    isolate_protospacers_test.cpp
-    phage_curator_test.cpp)
+mcaat_add_module_tests(protospacers
+    phage_curator_test.cpp
+    protospacer_finder_test.cpp)
 
-mcaat_add_module_tests(pipeline
+mcaat_add_module_tests(commands
+    application_test.cpp
+    detect_cas_command_test.cpp
+    find_arrays_command_test.cpp
+    phage_curate_command_test.cpp
     pipeline_test.cpp
     run_artifacts_test.cpp)
 
 mcaat_add_module_tests(diagnostics
-    cycle_utils_test.cpp
-    run_and_debug_test.cpp)
-
-mcaat_add_module_tests(cli
-    application_test.cpp
-    argument_parser_test.cpp
-    detect_cas_command_test.cpp
-    find_arrays_command_test.cpp
-    phage_curate_command_test.cpp)
+    cycle_conversion_test.cpp
+    spacer_order_report_test.cpp)
+target_link_libraries(mcaat_diagnostics_tests PRIVATE mcaat_diagnostics)

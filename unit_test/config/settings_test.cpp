@@ -1,91 +1,105 @@
-#include "mcaat/config/settings.h"
+#include "config/settings.h"
 
-#include <stdexcept>
-
+#include <filesystem>
 #include <gtest/gtest.h>
+#include <map>
+#include <stdexcept>
+#include <string>
 
 #include "support/test_support.h"
 
-using test_support::TempDir;
-using test_support::write_file;
+namespace mcaat {
+
+namespace fs = std::filesystem;
+
+using namespace test_support;
 
 namespace {
 
-Settings settings_with_input(const TempDir& dir) {
-    write_file(dir.path("reads.fa"), ">r\nACGT\n");
-    Settings settings = test_support::valid_settings(dir.path("out"));
-    settings.input_files = dir.path("reads.fa");
+Settings SettingsWithInput(const TempDir& dir) {
+    WriteFile(dir.Path("reads.fa"), ">r\nACGT\n");
+    Settings settings = ValidSettings(dir.Path("out"));
+    settings.input_files = dir.Path("reads.fa");
     return settings;
 }
 
 }  // namespace
 
 TEST(Settings, ValidSettingsHaveNoProblem) {
-    TempDir dir;
-    EXPECT_EQ(settings_with_input(dir).print_settings(), "");
+    const TempDir dir;
+    EXPECT_EQ(SettingsWithInput(dir).ReportInvalidSettings(), "");
 }
 
 // F9: the documented minimum of 1 GB was rejected.
 TEST(Settings, AcceptsExactlyOneGigabyte) {
-    TempDir dir;
-    Settings settings = settings_with_input(dir);
+    const TempDir dir;
+    Settings settings = SettingsWithInput(dir);
     settings.ram = 1.0;
-    EXPECT_TRUE(settings.validate_settings().at("RAM").first);
+    EXPECT_TRUE(settings.ValidateSettings().at("RAM").valid);
     settings.ram = 0.99;
-    EXPECT_FALSE(settings.validate_settings().at("RAM").first);
+    EXPECT_FALSE(settings.ValidateSettings().at("RAM").valid);
 }
 
 TEST(Settings, ReportsEachInvalidValue) {
-    TempDir dir;
-    Settings settings = settings_with_input(dir);
-    settings.input_files = dir.path("missing.fa");
-    settings.threads = settings.max_threads() + 1;
+    const TempDir dir;
+    Settings settings = SettingsWithInput(dir);
+    settings.input_files = dir.Path("missing.fa");
+    settings.threads = settings.MaxThreads() + 1;
     settings.ram = 1e9;
     settings.output_folder = "";
     settings.dna_sequence_settings.spacer_min_length = 60;
-    const auto result = settings.validate_settings();
-    for (const char* name : {"Input Files", "Threads", "RAM", "Output Folder", "Spacer Length"})
-        EXPECT_FALSE(result.at(name).first) << name;
+    const std::map<std::string, SettingCheck> result = settings.ValidateSettings();
+    for (const char* const name :
+         {"Input Files", "Threads", "RAM", "Output Folder", "Spacer Length"}) {
+        EXPECT_FALSE(result.at(name).valid) << name;
+    }
 }
 
 TEST(Settings, RejectsMoreThanTwoInputFiles) {
-    TempDir dir;
-    Settings settings = settings_with_input(dir);
+    const TempDir dir;
+    Settings settings = SettingsWithInput(dir);
     const std::string file = settings.input_files;
     settings.input_files = file + " " + file;
-    EXPECT_TRUE(settings.validate_settings().at("Input Files").first);
+    EXPECT_TRUE(settings.ValidateSettings().at("Input Files").valid);
     settings.input_files = file + " " + file + " " + file;
-    EXPECT_FALSE(settings.validate_settings().at("Input Files").first);
+    EXPECT_FALSE(settings.ValidateSettings().at("Input Files").valid);
 }
 
 // F4: checking settings must not change the disk.
 TEST(Settings, ValidationDoesNotCreateFolders) {
-    TempDir dir;
-    settings_with_input(dir).validate_settings();
-    EXPECT_FALSE(fs::exists(dir.path("out")));
+    const TempDir dir;
+    SettingsWithInput(dir).ValidateSettings();
+    EXPECT_FALSE(fs::exists(dir.Path("out")));
 }
 
 TEST(Settings, GraphPrefixAcceptsFolderOrPrefix) {
-    TempDir dir;
-    write_file(dir.path("g/graph.sdbg_info"), "x");
-    Settings settings = test_support::valid_settings(dir.path("out"));
-    EXPECT_EQ(settings.graph_prefix(), dir.path("out") + "/graph/graph");
-    settings.graph_input = dir.path("g");
-    EXPECT_EQ(settings.graph_prefix(), dir.path("g") + "/graph");
-    EXPECT_TRUE(settings.validate_settings().at("Input Graph").first);
-    settings.graph_input = dir.path("g") + "/graph";
-    EXPECT_TRUE(settings.validate_settings().at("Input Graph").first);
-    settings.graph_input = dir.path("other");
-    EXPECT_FALSE(settings.validate_settings().at("Input Graph").first);
+    const TempDir dir;
+    WriteFile(dir.Path("g/graph.sdbg_info"), "x");
+    Settings settings = ValidSettings(dir.Path("out"));
+    EXPECT_EQ(settings.GraphPrefix(), dir.Path("out") + "/graph/graph");
+    settings.graph_input = dir.Path("g");
+    EXPECT_EQ(settings.GraphPrefix(), dir.Path("g") + "/graph");
+    EXPECT_TRUE(settings.ValidateSettings().at("Input Graph").valid);
+    settings.graph_input = dir.Path("g") + "/graph";
+    EXPECT_TRUE(settings.ValidateSettings().at("Input Graph").valid);
+    settings.graph_input = dir.Path("other");
+    EXPECT_FALSE(settings.ValidateSettings().at("Input Graph").valid);
 }
 
-TEST(SettingsFile, ReadsKeysWithDashesOrUnderscores) {
-    TempDir dir;
-    write_file(dir.path("s.txt"),
-               "# comment\ninput_files = a.fa, b.fa\nram=2048M\nthreads=3\ncycle-max-length=90\n"
-               "low-abundance=yes\nautoclean=false\nspacer-min-length=20\n");
+TEST(Settings, AssignKnowsOnlySettingsFileKeys) {
     Settings settings;
-    ASSERT_TRUE(settings.LoadFromFile(dir.path("s.txt")));
+    EXPECT_TRUE(settings.Assign("cycle-min-length", "30", "--cycle-min-length"));
+    EXPECT_EQ(settings.cycle_finder_settings.cycle_min_length, 30);
+    EXPECT_FALSE(settings.Assign("benchmark", "b.txt", "--benchmark"));
+}
+
+TEST(Settings, FileKeysHaveDashesOrUnderscores) {
+    const TempDir dir;
+    WriteFile(dir.Path("s.txt"),
+              "# comment\ninput_files = a.fa, b.fa\nram=2048M\nthreads=3\ncycle-max-length=90\n"
+              "low-abundance=yes\nautoclean=false\nspacer-min-length=20\n");
+    Settings settings;
+    ASSERT_TRUE(settings.LoadFromFile(dir.Path("s.txt")));
     EXPECT_EQ(settings.input_files, "a.fa b.fa");
     EXPECT_DOUBLE_EQ(settings.ram, 2.0);
     EXPECT_EQ(settings.threads, 3u);
@@ -96,33 +110,36 @@ TEST(SettingsFile, ReadsKeysWithDashesOrUnderscores) {
 }
 
 // --thread fix: a bad thread count was ignored without a message.
-TEST(SettingsFile, RejectsInvalidValues) {
-    TempDir dir;
-    for (const char* line : {"threads=4x", "threads=-1", "threads=0", "ram=lots", "low-abundance=maybe"}) {
-        write_file(dir.path("s.txt"), line);
+TEST(Settings, FileWithAnInvalidValueIsRejected) {
+    const TempDir dir;
+    for (const char* const line :
+         {"threads=4x", "threads=-1", "threads=0", "ram=lots", "low-abundance=maybe"}) {
+        WriteFile(dir.Path("s.txt"), line);
         Settings settings;
-        EXPECT_THROW(settings.LoadFromFile(dir.path("s.txt")), std::runtime_error) << line;
+        EXPECT_THROW(settings.LoadFromFile(dir.Path("s.txt")), std::runtime_error) << line;
     }
 }
 
-TEST(SettingsFile, AcceptsThreadAsAlias) {
-    TempDir dir;
-    write_file(dir.path("s.txt"), "thread=2\n");
+TEST(Settings, FileAcceptsThreadAsAliasOfThreads) {
+    const TempDir dir;
+    WriteFile(dir.Path("s.txt"), "thread=2\n");
     Settings settings;
-    settings.LoadFromFile(dir.path("s.txt"));
+    settings.LoadFromFile(dir.Path("s.txt"));
     EXPECT_EQ(settings.threads, 2u);
 }
 
-TEST(SettingsFile, WarnsAboutUnknownKeys) {
-    TempDir dir;
-    write_file(dir.path("s.txt"), "treads=4\n");
+TEST(Settings, FileWithAnUnknownKeyGivesAWarning) {
+    const TempDir dir;
+    WriteFile(dir.Path("s.txt"), "treads=4\n");
     Settings settings;
     testing::internal::CaptureStderr();
-    EXPECT_TRUE(settings.LoadFromFile(dir.path("s.txt")));
+    EXPECT_TRUE(settings.LoadFromFile(dir.Path("s.txt")));
     EXPECT_NE(testing::internal::GetCapturedStderr().find("treads"), std::string::npos);
 }
 
-TEST(SettingsFile, ReportsMissingFile) {
+TEST(Settings, LoadingAMissingFileFails) {
     Settings settings;
     EXPECT_FALSE(settings.LoadFromFile("/does/not/exist"));
 }
+
+}  // namespace mcaat

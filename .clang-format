@@ -1,0 +1,22 @@
+# The one format of this code base. Run: clang-format -i <files>
+BasedOnStyle: Google
+Language: Cpp
+Standard: c++17
+IndentWidth: 4
+AccessModifierOffset: -2
+ColumnLimit: 100
+DerivePointerAlignment: false
+PointerAlignment: Left
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: false
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^<[a-z_0-9]+>$'
+    Priority: 1
+  - Regex: '^<[a-z_0-9/]+\.h>$'
+    Priority: 1
+  - Regex: '^"(cas|commands|config|crispr_arrays|graph|io|protospacers|diagnostics|support)/'
+    Priority: 4
+  - Regex: '.*'
+    Priority: 3

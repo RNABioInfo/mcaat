@@ -1,0 +1,3 @@
+InheritParentConfig: true
+# Tests use the helpers of test_support without a prefix.
+Checks: -google-build-using-namespace

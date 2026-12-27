@@ -15,9 +15,9 @@ include(cmake/Submodules.cmake)
 include(cmake/Megahit.cmake)
 
 add_subdirectory(src)
-add_subdirectory(apps)
 
 if(MCAAT_BUILD_TESTS)
     enable_testing()
+    add_subdirectory(tools)
     add_subdirectory(unit_test)
 endif()
