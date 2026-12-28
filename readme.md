@@ -47,7 +47,7 @@ Optional flags:
 |---|---|---|
 | `MCAAT_BUILD_TESTS` | `OFF` | Build the unit tests |
 | `MCAAT_NATIVE` | `ON` | Tune for the CPU of the build machine. Use `OFF` for a binary that runs elsewhere |
-| `SANITIZER` | `OFF` | Address and undefined-behaviour checks |
+| `SANITIZER` | `OFF` | Address and undefined-behaviour checks. Turns `MCAAT_NATIVE` off |
 | `STATIC_BUILD` | `OFF` | Static executable |
 
 ### Docker

@@ -22,7 +22,7 @@ description: Use when changing CMake, dependencies, Docker, install scripts or p
 |---|---|---|
 | `MCAAT_NATIVE` | ON | Tune for the build machine |
 | `MCAAT_BUILD_TESTS` | OFF | Build `unit_test/` |
-| `SANITIZER` | OFF | Address and undefined-behaviour sanitizers |
+| `SANITIZER` | OFF | Address and undefined-behaviour sanitizers. Turns `MCAAT_NATIVE` off |
 | `STATIC_BUILD` | OFF | Static executable |
 
 ## Versions

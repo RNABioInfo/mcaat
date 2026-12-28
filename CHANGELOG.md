@@ -11,6 +11,7 @@
 - `--low-abundance` now has an effect (F12).
 - `--thread` works like `--threads`. Unknown options, missing values and invalid numbers are errors.
 - Several graphs can be built in one process.
+- The build with `-DSANITIZER=ON` no longer crashes on processors with AVX-512.
 - A run fails with an error if `cycles.txt` cannot be written.
 
 ### Recompute older results

@@ -65,4 +65,4 @@ ctest --test-dir build-test --output-on-failure
 
 - [x] The new test fails when the fix is reverted. *Checked for the fixes F1, F3, F4, F5, F6, F9, F12 and `--thread` on 2026-12-26.*
 - [x] No sleep, network access or fixed path. *Data is generated with fixed seeds in temporary folders.*
-- [x] The full suite passes with `-DSANITIZER=ON`. *204 tests, no address or undefined-behaviour finding.*
+- [x] The full suite passes with `-DSANITIZER=ON`. *205 tests, no address or undefined-behaviour finding.*
